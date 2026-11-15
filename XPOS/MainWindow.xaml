@@ -79,6 +79,15 @@
   </Border>
   <DockPanel Margin="17,14,12,0">
    <Border DockPanel.Dock="Bottom" BorderBrush="#E0E5E9" BorderThickness="0,1,0,0" Padding="13,10" Margin="0,10,0,0">
+    <Border.Style>
+     <Style TargetType="Border">
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding Text, ElementName=PageName}" Value="Checkout">
+        <Setter Property="Visibility" Value="Collapsed"/>
+       </DataTrigger>
+      </Style.Triggers>
+     </Style>
+    </Border.Style>
     <DockPanel>
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Path Width="17" Height="17" Stretch="Uniform" Stroke="#176500" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 22,12 A 10,10 0 1 1 2,12 A 10,10 0 1 1 22,12 M 7,12 L 11,16 L 17,9" Margin="0,0,8,0"/><TextBlock Text="System Ready"/></StackPanel>
      <Path Width="19" Height="19" Stretch="Uniform" Stroke="#176500" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 6,8 V 2 H 18 V 8 M 6,18 H 2 V 8 H 22 V 18 H 18 M 6,14 H 18 V 22 H 6 Z M 18,11 H 20" DockPanel.Dock="Left" Margin="0,0,10,0"/>

@@ -1,4 +1,5 @@
-using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Xpos.UI.Controls;
@@ -8,17 +9,41 @@ namespace Xpos.UI.Views;
 
 public record HeldBill(Guid Id, DateTime HeldAt, IReadOnlyList<Product> Items)
 {
-    public string Time => HeldAt.ToString("h:mm tt");
+    public string Time => HeldAt.ToString("h:mm tt", CultureInfo.InvariantCulture);
     public int ItemCount => Items.Count;
     public decimal Total => Items.Sum(item => item.Price);
 }
 
-public class CheckoutView : UserControl
+public partial class CheckoutView : UserControl
 {
-    private readonly ObservableCollection<Product> cart = [];
+    private record Tile(Product Product, string Pack, Rect Photo);
+    private record Line(int Id, Product Product);
+    private record SavedBill(IReadOnlyList<Line> Lines, IReadOnlyDictionary<int, decimal> Discounts, decimal BillDiscount);
+
+    private static readonly Tile[] Tiles =
+    [
+        new(new("10005", "Milk Powder 400 g", "Dairy", 1250), "400 g", new(255,377,128,108)),
+        new(new("10003", "Rice (White) 1 kg", "Grocery", 320), "1 kg", new(419,377,128,108)),
+        new(new("10006", "Sugar 1 kg", "Grocery", 280), "1 kg", new(580,377,128,108)),
+        new(new("10007", "Wheat Flour 1 kg", "Grocery", 300), "1 kg", new(742,377,128,108)),
+        new(new("10004", "Tea Leaves 200 g", "Beverages", 560), "200 g", new(255,610,128,105)),
+        new(new("10008", "Cooking Oil 1 L", "Grocery", 1180), "1 L", new(419,610,128,105)),
+        new(new("10002", "Bread (Loaf)", "Snacks", 220), "(Loaf)", new(580,610,128,105)),
+        new(new("10009", "Eggs (Pack of 10)", "Dairy", 680), "(Pack of 10)", new(742,610,128,105))
+    ];
+
+    private readonly List<Line> cart = [];
     private readonly List<HeldBill> held = [];
-    private readonly TextBlock total = Ui.Text("Total   LKR 0.00", 24);
-    private readonly TextBox input;
+    private readonly Dictionary<Guid, SavedBill> saved = [];
+    private readonly Dictionary<int, decimal> discounts = [];
+    private decimal billDiscount;
+    private int nextLine;
+    private int receipt = 1249;
+    private bool sampleCart;
+    private string category = "All Items";
+    private string payment = "Cash";
+    private int? selection;
+
     public IReadOnlyList<HeldBill> HeldBills => held;
 
     public CheckoutView(bool includeDashboardSamples = false)
@@ -26,100 +51,95 @@ public class CheckoutView : UserControl
         if (includeDashboardSamples)
         {
             held.Add(new(Guid.NewGuid(), DateTime.Today.AddHours(10).AddMinutes(42),
-            [
-                new("10001", "Fresh milk 1L", "Dairy", 520m),
-                new("10002", "White bread", "Bakery", 220m),
-                new("10003", "Rice 1kg", "Grocery", 280m),
-                new("10004", "Tea 100g", "Grocery", 450m),
-                new("PREVIEW-05", "Cooking oil", "Grocery", 650m),
-                new("PREVIEW-06", "Sugar 1kg", "Grocery", 460m)
-            ]));
+                [.. Tiles.Select(tile => tile.Product).Where(item => item.Price == 1250 || item.Price == 320 || item.Price == 280 || item.Price == 300 || item.Price == 220),
+                 new("PREVIEW-01", "Fresh produce", "Grocery", 210)]));
             held.Add(new(Guid.NewGuid(), DateTime.Today.AddHours(10).AddMinutes(28),
-            [
-                new("10002", "White bread", "Bakery", 220m),
-                new("10003", "Rice 1kg", "Grocery", 280m),
-                new("10004", "Tea 100g", "Grocery", 450m),
-                new("PREVIEW-07", "Dhal 500g", "Grocery", 295m)
-            ]));
+                [Tiles[6].Product, Tiles[1].Product, Tiles[2].Product, new("PREVIEW-02", "Dhal", "Grocery", 425)]));
+
+            AddUnits(Tiles[0].Product, 1);
+            AddUnits(Tiles[6].Product, 2);
+            AddUnits(Tiles[7].Product, 1);
+            selection = cart[^1].Id;
+            sampleCart = true;
         }
 
-        var page = Ui.Page(this, "Checkout");
-        input = Ui.Field(page, "Scan barcode or search product");
-        var results = new ListBox { ItemsSource = Samples.Products, DisplayMemberPath = "Name", Height = 125 };
-        input.TextChanged += (_, _) =>
+        BuildLayout();
+        Loaded += (_, _) => search.Focus();
+        PreviewKeyDown += OnShortcut;
+        Refresh();
+    }
+
+    private void AddUnits(Product product, int count)
+    {
+        var line = cart.FirstOrDefault(item => item.Product == product);
+        var id = line?.Id ?? ++nextLine;
+        for (var index = 0; index < count; index++)
+            cart.Add(new(id, product));
+    }
+
+    private void AddProduct(Product product)
+    {
+        sampleCart = false;
+        AddUnits(product, 1);
+        selection = cart[^1].Id;
+        Refresh();
+    }
+
+    private IEnumerable<Product> Catalog() => Tiles.Select(tile => tile.Product)
+        .Concat(Samples.Products)
+        .DistinctBy(item => item.Barcode);
+
+    private void Scan()
+    {
+        var item = Catalog().FirstOrDefault(product => product.Barcode == search.Text.Trim());
+        if (item is null)
+            return;
+        AddProduct(item);
+        search.Clear();
+    }
+
+    private void SelectQuantity(int id, int count)
+    {
+        sampleCart = false;
+        var line = cart.First(item => item.Id == id);
+        var existing = cart.Count(item => item.Id == id);
+        if (count > existing)
+            AddUnits(line.Product, count - existing);
+        else if (count == 0)
+            cart.RemoveAll(item => item.Id == id);
+        else
         {
-            results.ItemsSource = Samples.Products.Where(product =>
-                product.Name.Contains(input.Text, StringComparison.OrdinalIgnoreCase) ||
-                product.Barcode.Contains(input.Text)).ToList();
-        };
-        input.KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Enter)
-                return;
-            var product = Samples.Products.FirstOrDefault(item => item.Barcode == input.Text.Trim());
-            if (product is null)
-                return;
-            Add(product);
-            input.Clear();
-            e.Handled = true;
-        };
-        Loaded += (_, _) => input.Focus();
-        page.Children.Add(results);
-        page.Children.Add(Ui.Button("Add selected item", () =>
-        {
-            if (results.SelectedItem is Product product)
-                Add(product);
-        }));
-        var grid = new DataGrid { ItemsSource = cart, Height = 200 };
-        page.Children.Add(grid);
-        var actions = new WrapPanel();
-        actions.Children.Add(Ui.Button("Remove selected", () =>
-        {
-            if (grid.SelectedIndex >= 0)
+            var removed = existing - count;
+            for (var index = cart.Count - 1; index >= 0 && removed > 0; index--)
             {
-                cart.RemoveAt(grid.SelectedIndex);
-                Refresh();
+                if (cart[index].Id == id)
+                {
+                    cart.RemoveAt(index);
+                    removed--;
+                }
             }
-        }));
-        actions.Children.Add(Ui.Button("Hold bill", () =>
-        {
-            if (cart.Count == 0)
-                return;
-            held.Add(new(Guid.NewGuid(), DateTime.Now, cart.ToArray()));
-            cart.Clear();
-            Refresh();
-        }));
-        actions.Children.Add(Ui.Button("Resume oldest held bill", () =>
-        {
-            var bill = held.MinBy(item => item.HeldAt);
-            if (bill is null)
-                Ui.Notice("No held bills.");
-            else
-                ResumeBill(bill.Id);
-        }));
-        actions.Children.Add(Ui.Button("Clear bill", () =>
-        {
-            cart.Clear();
-            Refresh();
-        }));
-        page.Children.Add(actions);
-        page.Children.Add(total);
-        var cash = Ui.Field(page, "Cash received (LKR)");
-        page.Children.Add(Ui.Button("Preview cash payment", () =>
-        {
-            if (cart.Count == 0)
-            {
-                Ui.Notice("Add an item first.");
-                return;
-            }
-            var amount = cart.Sum(product => product.Price);
-            if (!decimal.TryParse(cash.Text, out var received) || received < amount)
-            {
-                Ui.Notice("Enter enough cash to cover the total.");
-                return;
-            }
-            Ui.Notice($"Payment preview\nTotal LKR {amount:N2}\nChange LKR {received - amount:N2}\nNo sale has been saved.");
-        }, true));
+        }
+
+        if (count == 0)
+            discounts.Remove(id);
+        selection = count == 0 ? null : id;
+        Refresh();
+    }
+
+    private void AdjustQuantity(int id, int change)
+    {
+        var current = cart.Count(item => item.Id == id);
+        SelectQuantity(id, Math.Clamp(current + change, 1, 999));
+    }
+
+    private void Hold()
+    {
+        if (cart.Count == 0)
+            return;
+        var id = Guid.NewGuid();
+        held.Add(new(id, DateTime.Now, cart.Select(item => item.Product).ToArray()));
+        saved[id] = new(cart.ToArray(), new Dictionary<int, decimal>(discounts), billDiscount);
+        Clear();
     }
 
     public void ResumeBill(Guid id)
@@ -127,23 +147,135 @@ public class CheckoutView : UserControl
         var bill = held.Find(item => item.Id == id);
         if (bill is null)
             return;
-        if (cart.Count > 0)
+        if (cart.Count > 0 && !sampleCart)
         {
-            Ui.Notice("Hold or clear the current bill first.");
+            Ui.Notice("Hold or clear the current bill before resuming another.");
             return;
         }
-        foreach (var item in bill.Items)
-            cart.Add(item);
+
+        Clear();
+        if (saved.Remove(id, out var state))
+        {
+            cart.AddRange(state.Lines);
+            foreach (var discount in state.Discounts)
+                discounts.Add(discount.Key, discount.Value);
+            billDiscount = state.BillDiscount;
+        }
+        else
+        {
+            foreach (var product in bill.Items)
+                AddUnits(product, 1);
+        }
         held.Remove(bill);
         Refresh();
-        input.Focus();
+        search.Focus();
     }
 
-    private void Add(Product item)
+    private void ChooseHeldBill()
     {
-        cart.Add(item);
+        if (held.Count == 0)
+        {
+            Ui.Notice("No held bills.");
+            return;
+        }
+
+        var list = new ListBox { ItemsSource = held.Select(bill =>
+            $"{bill.Time}   |   {bill.ItemCount} items   |   {Money(bill.Total)}").ToArray(), SelectedIndex = 0 };
+        if (OpenDialog("Resume Held Bill", list, "Resume") && list.SelectedIndex >= 0)
+            ResumeBill(held[list.SelectedIndex].Id);
+    }
+
+    private void Clear()
+    {
+        cart.Clear();
+        discounts.Clear();
+        billDiscount = 0;
+        selection = null;
+        sampleCart = false;
         Refresh();
     }
 
-    private void Refresh() => total.Text = $"Total   LKR {cart.Sum(item => item.Price):N2}     •     {cart.Count} items";
+    private decimal LineTotal(IGrouping<int, Line> line) =>
+        Math.Max(0, line.Sum(item => item.Product.Price) - discounts.GetValueOrDefault(line.Key));
+
+    private decimal Total() =>
+        Math.Max(0, cart.GroupBy(item => item.Id).Sum(LineTotal) - billDiscount);
+
+    private void Complete()
+    {
+        if (cart.Count == 0)
+        {
+            Ui.Notice("Add an item before completing the sale.");
+            return;
+        }
+        if (payment == "Cash" && (!decimal.TryParse(cashValue.Text, out var amount) || amount < Total()))
+        {
+            Ui.Notice("Enter enough cash to cover the total.");
+            cashValue.Focus();
+            return;
+        }
+
+        if (MessageBox.Show(Window.GetWindow(this),
+                $"Preview {payment.ToLowerInvariant()} sale for {Money(Total())}. Confirm to clear the cart.",
+                "Complete Sale", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
+            return;
+        receipt++;
+        Clear();
+        cashValue.Clear();
+        search.Focus();
+    }
+
+    private void EditQuantity()
+    {
+        if (selection is not int id || !cart.Any(item => item.Id == id))
+        {
+            Ui.Notice("Select a cart row first.");
+            return;
+        }
+
+        var current = cart.Count(item => item.Id == id);
+        var value = AskNumber("Edit Quantity", current, 1, 999, whole: true);
+        if (value is decimal quantity)
+            SelectQuantity(id, (int)quantity);
+    }
+
+    private void SetDiscount(bool item)
+    {
+        if (cart.Count == 0)
+            return;
+        if (item && selection is null)
+        {
+            Ui.Notice("Select a cart row first.");
+            return;
+        }
+
+        var id = selection.GetValueOrDefault();
+        var maximum = item ? cart.Where(line => line.Id == id).Sum(line => line.Product.Price)
+            : cart.GroupBy(line => line.Id).Sum(LineTotal);
+        var value = AskNumber(item ? "Item Discount (LKR)" : "Bill Discount (LKR)",
+            item ? discounts.GetValueOrDefault(id) : billDiscount, 0, maximum, whole: false);
+        if (value is not decimal amount)
+            return;
+
+        sampleCart = false;
+        if (item)
+            discounts[id] = amount;
+        else
+            billDiscount = amount;
+        Refresh();
+    }
+
+    private void OnShortcut(object sender, KeyEventArgs e)
+    {
+        Action? action = e.Key switch
+        {
+            Key.F3 => EditQuantity, Key.F4 => Hold, Key.F5 => ChooseHeldBill, Key.F6 => Clear,
+            Key.F7 => () => SelectPayment("Cash"), Key.F8 => () => SelectPayment("Card"),
+            Key.F9 => () => SelectPayment("Other"), Key.F10 => Complete, _ => null
+        };
+        if (action is null)
+            return;
+        e.Handled = true;
+        action();
+    }
 }
