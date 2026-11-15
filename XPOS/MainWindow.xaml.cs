@@ -1,11 +1,15 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using Xpos.UI.Views;
 
 namespace Xpos.UI;
 
-public record NavigationPage(string Title, string Icon, UserControl View);
+public record NavigationPage(string Title, string IconPath, UserControl View)
+{
+    public Geometry Icon { get; } = Geometry.Parse(IconPath);
+}
 
 public partial class MainWindow : Window
 {
@@ -13,20 +17,23 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        var checkout = new CheckoutView();
-        var dashboard = new DashboardView(() => OpenPage("Checkout"), () => OpenPage("Sales History"), checkout);
+        var checkout = new CheckoutView(includeDashboardSamples: true);
+        var dashboard = new DashboardView(
+            () => OpenPage("Checkout"),
+            () => OpenPage("Sales History"),
+            checkout,
+            () => OpenPage("Finance"));
 
         Navigation.ItemsSource = new NavigationPage[]
         {
-            new("Dashboard", "\uE80F", dashboard),
-            new("Checkout", "\uE7BF", checkout),
-            new("Products", "\uE7B8", new ProductsView()),
-            new("Sales History", "\uE81C", new SalesView()),
-            new("Reports", "\uE9D9", new ReportsView()),
-            new("Finance", "\uE8C7", new FinanceView()),
-            new("Settings", "\uE713", new SettingsView())
+            new("Dashboard", DashboardIcons.Home, dashboard),
+            new("Checkout", DashboardIcons.Cart, checkout),
+            new("Products", DashboardIcons.Box, new ProductsView()),
+            new("Sales History", DashboardIcons.Receipt, new SalesView()),
+            new("Reports", DashboardIcons.Report, new ReportsView()),
+            new("Finance", DashboardIcons.Coins, new FinanceView()),
+            new("Settings", DashboardIcons.Settings, new SettingsView())
         };
-
         Navigation.SelectedIndex = 0;
         PreviewKeyDown += (_, e) =>
         {
@@ -38,10 +45,8 @@ public partial class MainWindow : Window
         };
     }
 
-    private void OpenPage(string title)
-    {
+    private void OpenPage(string title) =>
         Navigation.SelectedItem = Navigation.Items.Cast<NavigationPage>().First(page => page.Title == title);
-    }
 
     private void Navigate(object sender, SelectionChangedEventArgs e)
     {
@@ -50,5 +55,16 @@ public partial class MainWindow : Window
             PageName.Text = page.Title;
             Screen.Content = page.View;
         }
+    }
+
+    private void MinimizeWindow(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+    private void CloseWindow(object sender, RoutedEventArgs e) => SystemCommands.CloseWindow(this);
+
+    private void ToggleWindowSize(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized)
+            SystemCommands.RestoreWindow(this);
+        else
+            SystemCommands.MaximizeWindow(this);
     }
 }

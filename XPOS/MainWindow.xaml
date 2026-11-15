@@ -1,22 +1,32 @@
 <Window x:Class="Xpos.UI.MainWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="XPOS Grocery by CompylX" Width="1360" Height="870" MinWidth="1090" MinHeight="700"
- Background="#F8F8F6" FontFamily="Segoe UI" UseLayoutRounding="True">
+ xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+ Title="XPOS Grocery by CompylX" Width="1360" Height="870" MinWidth="1140" MinHeight="690"
+ WindowStyle="None" ResizeMode="CanResize" UseLayoutRounding="True"
+ Background="#FAFBFC" FontFamily="Segoe UI">
+ <shell:WindowChrome.WindowChrome>
+  <shell:WindowChrome CaptionHeight="52" GlassFrameThickness="0" ResizeBorderThickness="6" CornerRadius="0"/>
+ </shell:WindowChrome.WindowChrome>
  <Window.Resources>
+  <Style x:Key="CaptionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#151718"/>
+   <Setter Property="Width" Value="47"/><Setter Property="Height" Value="39"/>
+   <Setter Property="Margin" Value="0"/><Setter Property="Padding" Value="0"/>
+   <Setter Property="FontSize" Value="18"/>
+  </Style>
   <Style x:Key="NavItem" TargetType="ListBoxItem">
-   <Setter Property="Margin" Value="0,0,0,7"/>
-   <Setter Property="Padding" Value="13,12"/>
+   <Setter Property="Foreground" Value="#14181B"/><Setter Property="Padding" Value="14,13"/><Setter Property="Margin" Value="0,0,0,5"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="ListBoxItem">
-      <Border x:Name="Surface" Background="Transparent" CornerRadius="10" Padding="{TemplateBinding Padding}">
+      <Border x:Name="Surface" Padding="{TemplateBinding Padding}" CornerRadius="10" Background="Transparent">
        <ContentPresenter/>
       </Border>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#EDF0EA"/></Trigger>
-       <Trigger Property="IsSelected" Value="True"><Setter TargetName="Surface" Property="Background" Value="#E4F5D7"/></Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#307600"/><Setter TargetName="Surface" Property="BorderThickness" Value="1"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#EEF3EF"/></Trigger>
+       <Trigger Property="IsSelected" Value="True"><Setter TargetName="Surface" Property="Background" Value="#E4F9DA"/><Setter Property="Foreground" Value="#176500"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#297000"/><Setter TargetName="Surface" Property="BorderThickness" Value="1"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
@@ -24,47 +34,58 @@
   </Style>
  </Window.Resources>
  <DockPanel>
-  <Border DockPanel.Dock="Top" BorderBrush="#DADCD8" BorderThickness="0,0,0,1" Padding="28,14">
+  <Border DockPanel.Dock="Top" Height="53" BorderBrush="#DEE2E6" BorderThickness="0,0,0,1" Padding="25,0,6,0" Background="#F8FAFB">
    <DockPanel LastChildFill="False">
-    <Viewbox DockPanel.Dock="Left" Width="31" Height="30" Margin="0,0,12,0">
-     <Canvas Width="30" Height="28">
-      <Path Fill="#182019" Data="M 5,0 L 13,0 L 30,28 L 22,28 Z"/>
-      <Path Fill="#73C514" Data="M 0,28 L 8,28 L 27,0 L 19,0 Z"/>
+    <Viewbox DockPanel.Dock="Left" Width="34" Height="30" Margin="0,0,10,0">
+     <Canvas Width="34" Height="30">
+      <Path Fill="#14181B" Data="M 24,0 H 34 L 23,15 L 34,30 H 24 L 13,15 Z"/>
+      <Path Fill="#79CF00" Data="M 0,0 H 10 L 22,15 L 10,30 H 0 L 12,15 Z"/>
      </Canvas>
     </Viewbox>
-    <TextBlock DockPanel.Dock="Left" Text="XPOS Grocery" FontSize="24" FontWeight="Bold" VerticalAlignment="Center"/>
-    <Border DockPanel.Dock="Left" Width="1" Background="#C9CCC7" Margin="23,2"/>
-    <TextBlock x:Name="PageName" DockPanel.Dock="Left" FontSize="17" VerticalAlignment="Center"/>
-    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-     <TextBlock Text="&#xE7F8;" FontFamily="Segoe MDL2 Assets" Foreground="#307600" FontSize="18" Margin="0,0,8,0"/>
-     <TextBlock Text="Local mode" FontSize="17" ToolTip="Preview data is stored in memory"/>
+    <TextBlock Text="XPOS Grocery" DockPanel.Dock="Left" FontWeight="Bold" FontSize="24" VerticalAlignment="Center"/>
+    <Border DockPanel.Dock="Left" Width="1" Background="#D8DFE4" Margin="24,14"/>
+    <TextBlock x:Name="PageName" DockPanel.Dock="Left" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center"/>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+     <Button Style="{StaticResource CaptionButton}" Content="−" Click="MinimizeWindow" AutomationProperties.Name="Minimize"/>
+     <Button Style="{StaticResource CaptionButton}" Content="□" Click="ToggleWindowSize" AutomationProperties.Name="Maximize or restore"/>
+     <Button Style="{StaticResource CaptionButton}" Content="×" Click="CloseWindow" AutomationProperties.Name="Close"/>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+     <Path Width="19" Height="19" Stretch="Uniform" Stroke="#176500" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 2,4 H 22 V 17 H 2 Z M 12,17 V 21 M 6,21 H 18" Margin="0,0,9,0"/>
+     <TextBlock Text="Local mode" FontSize="16"/>
     </StackPanel>
    </DockPanel>
   </Border>
-  <Border DockPanel.Dock="Left" BorderBrush="#DADCD8" BorderThickness="0,0,1,0" Width="193">
-   <ListBox x:Name="Navigation" Background="Transparent" BorderThickness="0" Padding="12,30,12,0"
-            ItemContainerStyle="{StaticResource NavItem}" SelectionChanged="Navigate">
-    <ListBox.ItemTemplate>
-     <DataTemplate>
-      <StackPanel Orientation="Horizontal">
-       <TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="20" Margin="0,0,12,0" VerticalAlignment="Center"/>
-       <TextBlock Text="{Binding Title}" FontSize="16" VerticalAlignment="Center"/>
-      </StackPanel>
-     </DataTemplate>
-    </ListBox.ItemTemplate>
-   </ListBox>
+  <Border DockPanel.Dock="Left" Width="199" Background="#F7F9FA" BorderBrush="#E5E9ED" BorderThickness="0,0,1,0">
+   <DockPanel Margin="10,30,10,14">
+    <Border DockPanel.Dock="Bottom" Background="#E4F9DA" CornerRadius="11" Padding="14,11">
+     <StackPanel Orientation="Horizontal"><Path Width="23" Height="23" Stretch="Uniform" Stroke="#176500" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 19,8 A 7,7 0 1 1 5,8 A 7,7 0 1 1 19,8 M 7,13 L 4,22 L 9,19 L 12,22 L 16,13 M 8,8 L 11,11 L 16,6" Margin="0,0,10,0"/><StackPanel>
+      <TextBlock Text="Starter Edition" FontWeight="Bold" Foreground="#226200"/>
+      <TextBlock Text="v1.0.0 (UI Preview)" FontSize="12" Foreground="#51624A"/>
+     </StackPanel></StackPanel>
+    </Border>
+    <ListBox x:Name="Navigation" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource NavItem}"
+     SelectionChanged="Navigate" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+     <ListBox.ItemTemplate>
+      <DataTemplate>
+       <StackPanel Orientation="Horizontal">
+        <Path Width="24" Height="24" Stretch="Uniform" Margin="0,0,12,0" Data="{Binding Icon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+        <TextBlock Text="{Binding Title}" FontSize="17" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+       </StackPanel>
+      </DataTemplate>
+     </ListBox.ItemTemplate>
+    </ListBox>
+   </DockPanel>
   </Border>
-  <DockPanel Margin="20,23,20,0">
-   <Border DockPanel.Dock="Bottom" BorderBrush="#DADCD8" BorderThickness="0,1,0,0" Padding="7,12">
+  <DockPanel Margin="17,14,12,0">
+   <Border DockPanel.Dock="Bottom" BorderBrush="#E0E5E9" BorderThickness="0,1,0,0" Padding="13,10" Margin="0,10,0,0">
     <DockPanel>
-     <TextBlock DockPanel.Dock="Right" Text="Counter 01" FontSize="16"/>
-     <StackPanel Orientation="Horizontal">
-      <TextBlock Text="&#xE749;" FontFamily="Segoe MDL2 Assets" Foreground="#307600" FontSize="18" Margin="0,0,10,0"/>
-      <TextBlock Text="Printer preview" FontSize="16"/>
-     </StackPanel>
+     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Path Width="17" Height="17" Stretch="Uniform" Stroke="#176500" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 22,12 A 10,10 0 1 1 2,12 A 10,10 0 1 1 22,12 M 7,12 L 11,16 L 17,9" Margin="0,0,8,0"/><TextBlock Text="System Ready"/></StackPanel>
+     <Path Width="19" Height="19" Stretch="Uniform" Stroke="#176500" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 6,8 V 2 H 18 V 8 M 6,18 H 2 V 8 H 22 V 18 H 18 M 6,14 H 18 V 22 H 6 Z M 18,11 H 20" DockPanel.Dock="Left" Margin="0,0,10,0"/>
+     <TextBlock Text="Printer Ready   |   POS Printer (80 mm)" ToolTip="Sample printer status"/>
     </DockPanel>
    </Border>
-   <ContentControl x:Name="Screen" Margin="0,0,0,14"/>
+   <ContentControl x:Name="Screen"/>
   </DockPanel>
  </DockPanel>
 </Window>
