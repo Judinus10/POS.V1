@@ -1,30 +1,54 @@
 using System.Windows;
 using System.Windows.Controls;
-using Xpos.UI.Controls;
 using Xpos.UI.Models;
+
 namespace Xpos.UI.Views;
-public class DashboardView : UserControl
+
+public partial class DashboardView : UserControl
 {
-    public DashboardView(Action checkout, Action history)
+    private readonly Action openCheckout;
+    private readonly Action openHistory;
+    private readonly CheckoutView checkout;
+
+    public DashboardView(Action openCheckout, Action openHistory, CheckoutView checkout)
     {
-        var page = Ui.Page(this, "Store overview");
-        page.Children.Add(Ui.Text(DateTime.Today.ToString("dddd, dd MMMM yyyy")));
-        var actions = new Grid();
-        actions.ColumnDefinitions.Add(new()); actions.ColumnDefinitions.Add(new());
-        var sale = new StackPanel();
-        sale.Children.Add(Ui.Text("Ready for the next customer",22));
-        sale.Children.Add(Ui.Button("New Sale    F2", checkout,true));
-        var primary = Ui.Card(sale);
-        actions.Children.Add(primary);
-        var held = new StackPanel();
-        held.Children.Add(Ui.Text("Held bills",22));
-        held.Children.Add(Ui.Text("No bills held in this preview"));
-        held.Children.Add(Ui.Button("Open checkout",checkout));
-        var heldCard = Ui.Card(held); Grid.SetColumn(heldCard,1); actions.Children.Add(heldCard);
-        page.Children.Add(actions);
-        page.Children.Add(Ui.Card(Ui.Text("Today’s sales    LKR 9,145.00         •         3 transactions",22)));
-        page.Children.Add(Ui.Text("Recent sales",22));
-        page.Children.Add(new DataGrid { ItemsSource = Samples.Sales, Height=210 });
-        page.Children.Add(Ui.Button("Find receipt / View history",history));
+        this.openCheckout = openCheckout;
+        this.openHistory = openHistory;
+        this.checkout = checkout;
+        InitializeComponent();
+
+        StoreDate.Text = DateTime.Today.ToString("dd MMMM yyyy");
+        TodayTotal.Text = $"LKR {Samples.Sales.Sum(sale => sale.Total):N2}";
+        TransactionCount.Text = $"{Samples.Sales.Length} transactions";
+        UpdateReceipts();
+        Loaded += (_, _) =>
+        {
+            HeldList.ItemsSource = checkout.HeldBills.ToArray();
+            NoHeld.Visibility = checkout.HeldBills.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        };
+    }
+
+    private void StartSale(object sender, RoutedEventArgs e) => openCheckout();
+    private void ViewHistory(object sender, RoutedEventArgs e) => openHistory();
+    private void FilterReceipts(object sender, TextChangedEventArgs e) => UpdateReceipts();
+
+    private void ResumeBill(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: Guid id })
+        {
+            openCheckout();
+            checkout.ResumeBill(id);
+        }
+    }
+
+    private void UpdateReceipts()
+    {
+        if (RecentSales is null || NoReceipts is null)
+            return;
+
+        var value = ReceiptSearch.Text.Trim();
+        var matches = Samples.Sales.Where(sale => sale.Receipt.Contains(value, StringComparison.OrdinalIgnoreCase)).ToArray();
+        RecentSales.ItemsSource = matches;
+        NoReceipts.Visibility = matches.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 }

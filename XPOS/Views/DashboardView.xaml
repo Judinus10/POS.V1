@@ -1,0 +1,118 @@
+<UserControl x:Class="Xpos.UI.Views.DashboardView"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <UserControl.Resources>
+  <Style x:Key="Section" TargetType="TextBlock">
+   <Setter Property="FontSize" Value="27"/><Setter Property="FontWeight" Value="Bold"/>
+  </Style>
+  <Style x:Key="Panel" TargetType="Border">
+   <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#DADCD8"/>
+   <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="15"/>
+   <Setter Property="Padding" Value="20"/>
+  </Style>
+  <Style x:Key="RowText" TargetType="TextBlock">
+   <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FontSize" Value="15"/>
+  </Style>
+  <Style x:Key="Hero" TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border Background="#286400" CornerRadius="15" ClipToBounds="True">
+       <Grid>
+        <Path HorizontalAlignment="Right" Width="140" Fill="#77CF09" Stretch="Fill"
+              Data="M 0,0 L 50,0 L 120,90 L 50,180 L 0,180 L 70,90 Z"/>
+        <ContentPresenter Margin="30,0,100,0" VerticalAlignment="Center"/>
+       </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value=".92"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </UserControl.Resources>
+ <ScrollViewer VerticalScrollBarVisibility="Auto">
+  <StackPanel>
+   <TextBlock Text="Store overview" FontSize="40" FontWeight="Bold"/>
+   <TextBlock x:Name="StoreDate" Foreground="#545954" FontSize="18" Margin="0,0,0,24"/>
+   <Grid Margin="0,0,0,20">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="1.12*"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Button Click="StartSale" Style="{StaticResource Hero}" MinHeight="182" AutomationProperties.Name="New Sale, F2">
+     <StackPanel>
+      <WrapPanel>
+       <TextBlock Text="New Sale" Foreground="White" FontWeight="Bold" FontSize="42"/>
+       <Border BorderBrush="White" BorderThickness="1.5" CornerRadius="7" Margin="13,0,0,0" Padding="10,3" VerticalAlignment="Center">
+        <TextBlock Text="F2" Foreground="White" FontWeight="SemiBold"/>
+       </Border>
+      </WrapPanel>
+      <TextBlock Text="Scan items to start checkout" Foreground="White" FontSize="17"/>
+     </StackPanel>
+    </Button>
+    <Border Grid.Column="2" Style="{StaticResource Panel}">
+     <StackPanel>
+      <TextBlock Text="Held bills" Style="{StaticResource Section}" Margin="0,0,0,12"/>
+      <TextBlock x:Name="NoHeld" Text="No held bills"/>
+      <ItemsControl x:Name="HeldList">
+       <ItemsControl.ItemTemplate>
+        <DataTemplate>
+         <Border BorderBrush="#E6E8E4" BorderThickness="0,0,0,1" Padding="0,5">
+          <DockPanel>
+           <Button DockPanel.Dock="Right" Content="Resume" Tag="{Binding Id}" Click="ResumeBill" Margin="7,0,0,0" Padding="11,6"/>
+           <TextBlock Text="{Binding Summary}" Style="{StaticResource RowText}" TextWrapping="Wrap"/>
+          </DockPanel>
+         </Border>
+        </DataTemplate>
+       </ItemsControl.ItemTemplate>
+      </ItemsControl>
+     </StackPanel>
+    </Border>
+   </Grid>
+   <Border Style="{StaticResource Panel}" Padding="20,11" Margin="0,0,0,24">
+    <WrapPanel VerticalAlignment="Center">
+     <TextBlock Text="Today’s sales" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
+     <TextBlock x:Name="TodayTotal" FontSize="26" FontWeight="Bold" Margin="26,0" VerticalAlignment="Center"/>
+     <TextBlock x:Name="TransactionCount" FontSize="17" VerticalAlignment="Center"/>
+    </WrapPanel>
+   </Border>
+   <DockPanel Margin="0,0,0,10">
+    <Button DockPanel.Dock="Right" Content="View history  ›" Click="ViewHistory"/>
+    <TextBox x:Name="ReceiptSearch" DockPanel.Dock="Right" Width="250" TextChanged="FilterReceipts"
+             ToolTip="Find receipt" AutomationProperties.Name="Find receipt">
+     <TextBox.Style>
+      <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+       <Style.Triggers>
+        <Trigger Property="Text" Value="">
+         <Setter Property="Background">
+          <Setter.Value><VisualBrush Stretch="None" AlignmentX="Left"><VisualBrush.Visual>
+           <TextBlock Text="Find receipt" Foreground="#666D66" Margin="10,0"/>
+          </VisualBrush.Visual></VisualBrush></Setter.Value>
+         </Setter>
+        </Trigger>
+       </Style.Triggers>
+      </Style>
+     </TextBox.Style>
+    </TextBox>
+    <TextBlock Text="Recent sales" Style="{StaticResource Section}" VerticalAlignment="Center"/>
+   </DockPanel>
+   <DataGrid x:Name="RecentSales" AutoGenerateColumns="False" Background="Transparent" MaxHeight="270"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+    <DataGrid.Columns>
+     <DataGridTextColumn Header="Receipt" Binding="{Binding Receipt}" Width="*"/>
+     <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="1.2*"/>
+     <DataGridTextColumn Header="Payment" Binding="{Binding Payment}" Width="*"/>
+     <DataGridTextColumn Header="Total" Binding="{Binding Total, StringFormat='LKR {0:N2}'}" Width="*">
+      <DataGridTextColumn.ElementStyle>
+       <Style TargetType="TextBlock" BasedOn="{StaticResource RowText}">
+        <Setter Property="TextAlignment" Value="Right"/><Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Margin" Value="0,0,14,0"/>
+       </Style>
+      </DataGridTextColumn.ElementStyle>
+     </DataGridTextColumn>
+    </DataGrid.Columns>
+   </DataGrid>
+   <TextBlock x:Name="NoReceipts" Text="No matching receipts" Margin="12"/>
+  </StackPanel>
+ </ScrollViewer>
+</UserControl>
