@@ -18,6 +18,7 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         var checkout = new CheckoutView(includeDashboardSamples: true);
+        var products = new ProductsView();
         var dashboard = new DashboardView(
             () => OpenPage("Checkout"),
             () => OpenPage("Sales History"),
@@ -28,7 +29,8 @@ public partial class MainWindow : Window
         {
             new("Dashboard", DashboardIcons.Home, dashboard),
             new("Checkout", DashboardIcons.Cart, checkout),
-            new("Products", DashboardIcons.Box, new ProductsView()),
+            new("Products", DashboardIcons.Box, products),
+            new("Offers", DashboardIcons.Tag, new OffersView(() => products.ProductNames)),
             new("Sales History", DashboardIcons.Receipt, new SalesView()),
             new("Reports", DashboardIcons.Report, new ReportsView()),
             new("Finance", DashboardIcons.Coins, new FinanceView()),

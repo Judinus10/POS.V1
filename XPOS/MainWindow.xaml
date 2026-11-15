@@ -82,6 +82,9 @@
     <Border.Style>
      <Style TargetType="Border">
       <Style.Triggers>
+       <DataTrigger Binding="{Binding Text, ElementName=PageName}" Value="Products">
+        <Setter Property="Visibility" Value="Collapsed"/>
+       </DataTrigger>
        <DataTrigger Binding="{Binding Text, ElementName=PageName}" Value="Checkout">
         <Setter Property="Visibility" Value="Collapsed"/>
        </DataTrigger>

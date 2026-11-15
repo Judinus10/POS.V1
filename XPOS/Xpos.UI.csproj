@@ -10,5 +10,6 @@
     <Resource Include="Assets/LoginReference.png" />
     <Resource Include="Assets/XposLogo.png" />
     <Resource Include="Assets/CheckoutReference.png" />
+    <Resource Include="Assets/ProductsReference.png" />
   </ItemGroup>
 </Project>
