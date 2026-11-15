@@ -31,10 +31,7 @@ public class CheckoutView : UserControl
         page.Children.Add(Ui.Button("Preview cash payment",() => {
             if(cart.Count==0) { Ui.Notice("Add an item first."); return; }
             if(!decimal.TryParse(cash.Text,out var received) || received<cart.Sum(p=>p.Price)) { Ui.Notice("Enter enough cash to cover the total."); return; }
-            Ui.Notice($"Payment preview
-Total LKR {cart.Sum(p=>p.Price):N2}
-Change LKR {received-cart.Sum(p=>p.Price):N2}
-No sale has been saved.");
+            Ui.Notice($"Payment preview\nTotal LKR {cart.Sum(p => p.Price):N2}\nChange LKR {received - cart.Sum(p => p.Price):N2}\nNo sale has been saved.");
         },true));
     }
     private void Refresh() => total.Text=$"Total   LKR {cart.Sum(p=>p.Price):N2}     •     {cart.Count} items";

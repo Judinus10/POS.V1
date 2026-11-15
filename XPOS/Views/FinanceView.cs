@@ -28,8 +28,7 @@ public class FinanceView : UserControl
         page.Children.Add(Ui.Button("Compare cash",()=>{
             if(!decimal.TryParse(counted.Text,out var value)||value<0) { Ui.Notice("Enter a valid cash count.");return; }
             var balance=1245m+entries.Sum(e=>e.Type=="Cash added"?e.Amount:-e.Amount);
-            Ui.Notice($"Cash difference LKR {value-balance:N2}
-Positive means extra cash. Negative means a shortage.");
+            Ui.Notice($"Cash difference LKR {value - balance:N2}\nPositive means extra cash. Negative means a shortage.");
         }));
     }
 }

@@ -12,11 +12,7 @@ public class SalesView : UserControl
         search.TextChanged+=(_,_)=>grid.ItemsSource=Samples.Sales.Where(s=>s.Receipt.Contains(search.Text,StringComparison.OrdinalIgnoreCase)).ToList();
         page.Children.Add(grid);
         page.Children.Add(Ui.Button("View selected receipt",()=>{
-            if(grid.SelectedItem is Sale sale) Ui.Notice($"{sale.Receipt}
-{sale.Time}
-{sale.Payment}
-Total LKR {sale.Total:N2}
-Sample receipt summary");
+            if (grid.SelectedItem is Sale sale) Ui.Notice($"{sale.Receipt}\n{sale.Time}\n{sale.Payment}\nTotal LKR {sale.Total:N2}\nSample receipt summary");
             else Ui.Notice("Select a receipt.");
         }));
     }
