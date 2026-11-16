@@ -48,7 +48,7 @@ public partial class MainWindow : Window
                 if (Navigation.SelectedItem is NavigationPage { Title: "Customers" })
                     PageName.Text = title;
             }, openMessaging)),
-            new("Offers", DashboardIcons.Tag, new OffersView(() => products.ProductNames)),
+            new("Offers", DashboardIcons.Tag, new OffersView(() => products.OfferProducts)),
             new("Sales History", DashboardIcons.Receipt, new SalesView()),
             new("Reports", DashboardIcons.Report, new ReportsView()),
             new("Finance", DashboardIcons.Coins, new FinanceView()),
@@ -75,7 +75,7 @@ public partial class MainWindow : Window
     {
         if (Navigation.SelectedItem is NavigationPage page)
         {
-            PageName.Text = page.Title;
+            PageName.Text = page.Title == "Offers" ? "Offers & Promotions" : page.Title;
             Screen.Content = page.View;
         }
     }

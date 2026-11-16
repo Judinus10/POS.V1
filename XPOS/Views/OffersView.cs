@@ -5,121 +5,100 @@ using Xpos.UI.Controls;
 
 namespace Xpos.UI.Views;
 
-public sealed class OffersView : UserControl
+public sealed partial class OffersView : UserControl
 {
-    private record Offer(string Name, string Product, string DiscountType, decimal Value,
-        DateTime Starts, DateTime Ends, bool Ended = false)
+    private sealed record Offer(string Name, OfferProduct Product, int Type, decimal Value, DateTime Starts, DateTime Ends, bool Ended = false)
     {
-        public string Status => Ended || DateTime.Today > Ends ? "Ended"
-            : DateTime.Today < Starts ? "Scheduled" : "Active";
-    }
-
-    private static readonly string[] Types = ["Percentage off", "Amount off (LKR)", "Special price (LKR)"];
-    private readonly Func<IReadOnlyList<string>> productNames;
-    private readonly List<Offer> offers = [];
-    private readonly DataGrid grid = new() { AutoGenerateColumns = false, MinHeight = 320 };
-
-    public OffersView(Func<IReadOnlyList<string>> productNames)
-    {
-        this.productNames = productNames;
-        var page = Ui.Page(this, "Offers");
-        var actions = new WrapPanel();
-        actions.Children.Add(ProductsView.ActionButton("New Offer", () => Edit(null), primary: true));
-        actions.Children.Add(ProductsView.ActionButton("Edit", () =>
+        public string Status(DateTime today) => Ended || today > Ends ? "Inactive" : today < Starts ? "Scheduled" : "Active";
+        public decimal Price(decimal regular) => decimal.Round(Type switch
         {
-            if (grid.SelectedItem is Offer offer)
-                Edit(offer);
-            else
-                Ui.Notice("Select an offer to edit.");
-        }));
-        actions.Children.Add(ProductsView.ActionButton("End now", EndOffer));
-        page.Children.Add(actions);
-        page.Children.Add(new Border { Child = grid, Margin = new Thickness(0, 14, 0, 0) });
+            0 => regular * (1 - Value / 100m),
+            1 => Math.Max(0, regular - Value),
+            _ => Math.Min(regular, Value)
+        }, 2, MidpointRounding.AwayFromZero);
+    }
 
-        AddColumn("Offer", nameof(Offer.Name));
-        AddColumn("Product", nameof(Offer.Product));
-        AddColumn("Discount", nameof(Offer.DiscountType));
-        AddColumn("Value", nameof(Offer.Value));
-        AddColumn("Starts", nameof(Offer.Starts), "dd MMM yyyy");
-        AddColumn("Ends", nameof(Offer.Ends), "dd MMM yyyy");
-        AddColumn("Status", nameof(Offer.Status));
+    private static readonly string[] Types = ["Percentage", "Fixed Amount", "Special Price"];
+    private readonly Func<IReadOnlyList<OfferProduct>> readProducts;
+    private readonly List<Offer> offers = [];
+
+    internal OffersView(Func<IReadOnlyList<OfferProduct>> readProducts)
+    {
+        this.readProducts = readProducts;
+        Content = Build();
         Loaded += (_, _) => Refresh();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible && IsLoaded)
+                Refresh();
+        };
+        Refresh();
     }
 
-    private void AddColumn(string title, string property, string? format = null)
+    private void EditOffer(Offer? existing, bool duplicate = false)
     {
-        var binding = new System.Windows.Data.Binding(property);
-        if (format is not null)
-            binding.StringFormat = format;
-        grid.Columns.Add(new DataGridTextColumn { Header = title, Binding = binding });
-    }
-
-    private void Edit(Offer? existing)
-    {
-        var names = productNames();
-        if (names.Count == 0)
+        var available = readProducts().Where(product => product.Active).ToList();
+        var previousProduct = existing is null ? null :
+            available.FirstOrDefault(product => product.Barcode == existing.Product.Barcode);
+        if (existing != null && previousProduct == null && !duplicate)
+        {
+            previousProduct = existing.Product;
+            available.Add(previousProduct);
+        }
+        if (available.Count == 0)
         {
             Ui.Notice("Add an active product before creating an offer.");
             return;
         }
+
         var form = new StackPanel();
-        var name = Ui.Field(form, "Offer name", existing?.Name ?? "");
-        var product = new ComboBox
-        {
-            ItemsSource = existing is null ? names : names.Append(existing.Product).Distinct().ToArray(),
-            SelectedIndex = 0
-        };
-        if (existing is not null)
-            product.SelectedItem = existing.Product;
-        var kind = new ComboBox { ItemsSource = Types, SelectedItem = existing?.DiscountType ?? Types[0] };
+        var name = Ui.Field(form, "Offer name", duplicate ? $"{existing!.Name} (copy)" : existing?.Name ?? "");
+        var product = new ComboBox { ItemsSource = available, SelectedItem = previousProduct ?? available[0], MinHeight = 34 };
+        var type = new ComboBox { ItemsSource = Types, SelectedIndex = existing?.Type ?? 0, MinHeight = 34 };
         form.Children.Add(Ui.Text("Product"));
         form.Children.Add(product);
-        form.Children.Add(Ui.Text("Discount type"));
-        form.Children.Add(kind);
-        var value = Ui.Field(form, "Value", existing?.Value.ToString(CultureInfo.InvariantCulture) ?? "");
+        form.Children.Add(Ui.Text("Offer type"));
+        form.Children.Add(type);
+        var value = Ui.Field(form, "Discount or offer price", existing?.Value.ToString(CultureInfo.CurrentCulture) ?? "");
         var starts = new DatePicker { SelectedDate = existing?.Starts ?? DateTime.Today };
         var ends = new DatePicker { SelectedDate = existing?.Ends ?? DateTime.Today };
         form.Children.Add(Ui.Text("Start date"));
         form.Children.Add(starts);
         form.Children.Add(Ui.Text("End date (inclusive)"));
         form.Children.Add(ends);
-        ProductsView.Dialog(this, existing is null ? "New Offer" : "Edit Offer", form, "Save Offer", () =>
+        ProductsView.Dialog(this, duplicate ? "Duplicate Offer" : existing is null ? "Create Offer" : "Edit Offer", form, "Save Offer", () =>
         {
-            if (string.IsNullOrWhiteSpace(name.Text) || product.SelectedItem is not string productName ||
-                kind.SelectedItem is not string type || !decimal.TryParse(value.Text, out var amount) ||
-                amount < 0 || (type == Types[0] && (amount == 0 || amount > 100)) ||
-                (type == Types[1] && amount == 0) ||
+            if (string.IsNullOrWhiteSpace(name.Text) || product.SelectedItem is not OfferProduct item ||
+                type.SelectedIndex is < 0 or > 2 || !decimal.TryParse(value.Text, out var amount) ||
+                amount < 0 || decimal.Round(amount, 2) != amount ||
+                (type.SelectedIndex == 0 && (amount == 0 || amount > 100)) ||
+                (type.SelectedIndex == 1 && (amount == 0 || amount > item.Price)) ||
+                (type.SelectedIndex == 2 && amount >= item.Price) ||
                 starts.SelectedDate is not DateTime from || ends.SelectedDate is not DateTime to || to < from)
             {
-                Ui.Notice("Enter an offer name, a valid discount, and an end date on or after the start date.");
+                Ui.Notice("Enter an offer name, a discount or price valid for the product, and an end date on or after the start date.");
                 return false;
             }
 
-            var offer = new Offer(name.Text.Trim(), productName, type, amount, from, to, existing?.Ended ?? false);
-            if (existing is null)
-                offers.Add(offer);
+            var draft = new Offer(name.Text.Trim(), item, type.SelectedIndex, amount, from.Date, to.Date, !duplicate && existing?.Ended == true);
+            if (existing == null || duplicate)
+                offers.Add(draft);
             else
-                offers[offers.IndexOf(existing)] = offer;
+                offers[offers.IndexOf(existing)] = draft;
             Refresh();
             return true;
         });
     }
 
-    private void EndOffer()
+    private void EndOffer(Offer offer)
     {
-        if (grid.SelectedItem is not Offer offer || offer.Status == "Ended")
-        {
-            Ui.Notice("Select an active or scheduled offer.");
+        if (offer.Status(DateTime.Today) == "Inactive")
             return;
-        }
-
         if (MessageBox.Show(Window.GetWindow(this), $"End {offer.Name} now?", "End Offer",
-                MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
         {
             offers[offers.IndexOf(offer)] = offer with { Ended = true };
             Refresh();
         }
     }
-
-    private void Refresh() => grid.ItemsSource = offers.ToArray();
 }
