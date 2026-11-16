@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -18,7 +19,7 @@ public partial class CheckoutView : UserControl
 {
     private record Tile(Product Product, string Pack, Rect Photo);
     private record Line(int Id, Product Product);
-    private record SavedBill(IReadOnlyList<Line> Lines, IReadOnlyDictionary<int, decimal> Discounts, decimal BillDiscount);
+    private record SavedBill(IReadOnlyList<Line> Lines, IReadOnlyDictionary<int, decimal> Discounts, decimal BillDiscount, Guid? CustomerId);
 
     private static readonly Tile[] Tiles =
     [
@@ -38,7 +39,8 @@ public partial class CheckoutView : UserControl
     private readonly Dictionary<int, decimal> discounts = [];
     private decimal billDiscount;
     private int nextLine;
-    private int receipt = 1249;
+    private readonly CustomerStore customers;
+    private Guid? customerId;
     private bool sampleCart;
     private string category = "All Items";
     private string payment = "Cash";
@@ -46,8 +48,9 @@ public partial class CheckoutView : UserControl
 
     public IReadOnlyList<HeldBill> HeldBills => held;
 
-    public CheckoutView(bool includeDashboardSamples = false)
+    public CheckoutView(bool includeDashboardSamples = false, CustomerStore? customers = null)
     {
+        this.customers = customers ?? new CustomerStore();
         if (includeDashboardSamples)
         {
             held.Add(new(Guid.NewGuid(), DateTime.Today.AddHours(10).AddMinutes(42),
@@ -138,7 +141,7 @@ public partial class CheckoutView : UserControl
             return;
         var id = Guid.NewGuid();
         held.Add(new(id, DateTime.Now, cart.Select(item => item.Product).ToArray()));
-        saved[id] = new(cart.ToArray(), new Dictionary<int, decimal>(discounts), billDiscount);
+        saved[id] = new(cart.ToArray(), new Dictionary<int, decimal>(discounts), billDiscount, customerId);
         Clear();
     }
 
@@ -160,6 +163,7 @@ public partial class CheckoutView : UserControl
             foreach (var discount in state.Discounts)
                 discounts.Add(discount.Key, discount.Value);
             billDiscount = state.BillDiscount;
+            customerId = state.CustomerId;
         }
         else
         {
@@ -190,6 +194,7 @@ public partial class CheckoutView : UserControl
         cart.Clear();
         discounts.Clear();
         billDiscount = 0;
+        customerId = null;
         selection = null;
         sampleCart = false;
         Refresh();
@@ -216,10 +221,20 @@ public partial class CheckoutView : UserControl
         }
 
         if (MessageBox.Show(Window.GetWindow(this),
-                $"Preview {payment.ToLowerInvariant()} sale for {Money(Total())}. Confirm to clear the cart.",
+                $"Confirm {payment.ToLowerInvariant()} sale for {Money(Total())}.",
                 "Complete Sale", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
             return;
-        receipt++;
+        try
+        {
+            var items = string.Join(", ", cart.GroupBy(item => item.Id)
+                .Select(line => $"{line.Count()} × {line.First().Product.Name}"));
+            customers.CompleteSale(customerId, Total(), items);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
+        {
+            Ui.Notice($"Could not complete the sale. {error.Message}");
+            return;
+        }
         Clear();
         cashValue.Clear();
         search.Focus();

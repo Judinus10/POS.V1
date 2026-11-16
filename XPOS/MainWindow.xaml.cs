@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Xpos.UI.Views;
+using Xpos.UI.Models;
 
 namespace Xpos.UI;
 
@@ -13,11 +14,14 @@ public record NavigationPage(string Title, string IconPath, UserControl View)
 
 public partial class MainWindow : Window
 {
-    public MainWindow()
+    public MainWindow() : this(PosPlan.Starter, isAdministrator: false) { }
+
+    public MainWindow(PosPlan plan, bool isAdministrator)
     {
         InitializeComponent();
 
-        var checkout = new CheckoutView(includeDashboardSamples: true);
+        var customers = new CustomerStore();
+        var checkout = new CheckoutView(includeDashboardSamples: true, customers: customers);
         var products = new ProductsView();
         var dashboard = new DashboardView(
             () => OpenPage("Checkout"),
@@ -25,17 +29,22 @@ public partial class MainWindow : Window
             checkout,
             () => OpenPage("Finance"));
 
-        Navigation.ItemsSource = new NavigationPage[]
+        var pages = new List<NavigationPage>
         {
             new("Dashboard", DashboardIcons.Home, dashboard),
             new("Checkout", DashboardIcons.Cart, checkout),
             new("Products", DashboardIcons.Box, products),
+            new("Customers", DashboardIcons.Award, new CustomersView(customers)),
             new("Offers", DashboardIcons.Tag, new OffersView(() => products.ProductNames)),
             new("Sales History", DashboardIcons.Receipt, new SalesView()),
             new("Reports", DashboardIcons.Report, new ReportsView()),
             new("Finance", DashboardIcons.Coins, new FinanceView()),
             new("Settings", DashboardIcons.Settings, new SettingsView())
         };
+        if (isAdministrator && plan is PosPlan.Business or PosPlan.Advanced)
+            pages.Insert(pages.Count - 1, new NavigationPage("Administration", DashboardIcons.Settings,
+                new CustomerMessagingView(customers)));
+        Navigation.ItemsSource = pages;
         Navigation.SelectedIndex = 0;
         PreviewKeyDown += (_, e) =>
         {

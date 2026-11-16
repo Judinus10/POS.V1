@@ -51,6 +51,7 @@ public partial class CheckoutView
 
     private readonly TextBox search = new();
     private readonly TextBox cashValue = new() { Text = "3,000.00" };
+    private Button? customerButton;
     private readonly TextBlock receiptLabel = Label("", 14);
     private readonly TextBlock changeLabel = Label("", 22, true, Green);
     private readonly StackPanel cartRows = new();
@@ -59,6 +60,22 @@ public partial class CheckoutView
     private readonly Dictionary<string, Button> categoryButtons = [];
     private readonly Dictionary<string, Button> payButtons = [];
     private readonly BitmapImage reference = new(new Uri("pack://application:,,,/Assets/CheckoutReference.png"));
+
+    private void ChooseCustomer()
+    {
+        var list = new ComboBox { ItemsSource = customers.Data.Customers.OrderBy(item => item.Name).ToArray() };
+        list.SelectedItem = customers.Data.Customers.FirstOrDefault(item => item.Id == customerId);
+        var panel = new StackPanel();
+        panel.Children.Add(Label("Choose a customer. Leave blank for a walk-in sale.", 14));
+        panel.Children.Add(list);
+        panel.Children.Add(CreateButton("Clear selection", () => list.SelectedIndex = -1));
+        if (!OpenDialog("Attach Customer", panel, "Apply"))
+            return;
+
+        customerId = (list.SelectedItem as Xpos.UI.Models.Customer)?.Id;
+        sampleCart = false;
+        Refresh();
+    }
 
     private void BuildLayout()
     {
@@ -72,9 +89,11 @@ public partial class CheckoutView
         };
         DockPanel.SetDock(headerBand, Dock.Top);
         root.Children.Add(headerBand);
-        var quickActions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var quickActions = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 430 };
         DockPanel.SetDock(quickActions, Dock.Right);
         heading.Children.Add(quickActions);
+        customerButton = CreateButton("Customer", ChooseCustomer);
+        quickActions.Children.Add(customerButton);
         quickActions.Children.Add(CreateButton("Hold (F4)", Hold, PauseIcon));
         quickActions.Children.Add(CreateButton("Resume (F5)", ChooseHeldBill, PlayIcon));
         quickActions.Children.Add(CreateButton("Clear (F6)", Clear, TrashIcon));
@@ -330,7 +349,11 @@ public partial class CheckoutView
 
     private void Refresh()
     {
-        receiptLabel.Text = $"Receipt: RCP-{receipt:D6}   |   Cashier: Operator";
+        var selectedCustomer = customers.Data.Customers.FirstOrDefault(item => item.Id == customerId);
+        var customerName = selectedCustomer is null ? "" : $"   |   {selectedCustomer.Name}";
+        receiptLabel.Text = $"Receipt: RCP-{customers.Data.NextReceipt:D6}   |   Cashier: Operator{customerName}";
+        if (customerButton is not null)
+            customerButton.ToolTip = selectedCustomer?.Name ?? "Attach a customer to this bill";
         cartRows.Children.Clear();
         var groups = cart.GroupBy(item => item.Id).ToArray();
         for (var index = 0; index < groups.Length; index++)
