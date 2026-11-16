@@ -29,21 +29,33 @@ public partial class MainWindow : Window
             checkout,
             () => OpenPage("Finance"));
 
+        var messaging = isAdministrator && (plan is PosPlan.Business or PosPlan.Advanced)
+            ? new CustomerMessagingView(customers)
+            : null;
+        Action<Customer>? openMessaging = messaging is null ? null : customer =>
+        {
+            messaging.SelectCustomer(customer);
+            OpenPage("Administration");
+        };
+
         var pages = new List<NavigationPage>
         {
             new("Dashboard", DashboardIcons.Home, dashboard),
             new("Checkout", DashboardIcons.Cart, checkout),
             new("Products", DashboardIcons.Box, products),
-            new("Customers", DashboardIcons.Award, new CustomersView(customers)),
+            new("Customers", DashboardIcons.Award, new CustomersView(customers, title =>
+            {
+                if (Navigation.SelectedItem is NavigationPage { Title: "Customers" })
+                    PageName.Text = title;
+            }, openMessaging)),
             new("Offers", DashboardIcons.Tag, new OffersView(() => products.ProductNames)),
             new("Sales History", DashboardIcons.Receipt, new SalesView()),
             new("Reports", DashboardIcons.Report, new ReportsView()),
             new("Finance", DashboardIcons.Coins, new FinanceView()),
-            new("Settings", DashboardIcons.Settings, new SettingsView())
+            new("Settings", DashboardIcons.Settings, new SettingsView(customers))
         };
-        if (isAdministrator && plan is PosPlan.Business or PosPlan.Advanced)
-            pages.Insert(pages.Count - 1, new NavigationPage("Administration", DashboardIcons.Settings,
-                new CustomerMessagingView(customers)));
+        if (messaging != null)
+            pages.Insert(pages.Count - 1, new NavigationPage("Administration", DashboardIcons.Settings, messaging));
         Navigation.ItemsSource = pages;
         Navigation.SelectedIndex = 0;
         PreviewKeyDown += (_, e) =>

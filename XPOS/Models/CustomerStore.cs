@@ -7,11 +7,23 @@ public enum PosPlan { Starter, Business, Advanced }
 
 public record Customer(Guid Id, string Name, string Phone, string Email, string Notes, bool AllowMessages)
 {
+    public bool Active { get; init; } = true;
+    public DateTime? JoinedAt { get; init; }
+
     public override string ToString() => $"{Name}  ·  {Phone}";
 }
 
-public record CustomerPurchase(Guid CustomerId, string Receipt, DateTime At, decimal Total, int Points, string Items);
-public record CustomerData(Customer[] Customers, CustomerPurchase[] Purchases, decimal SpendPerPoint, int NextReceipt);
+public record CustomerPurchase(Guid CustomerId, string Receipt, DateTime At, decimal Total, int Points, string Items)
+{
+    public int? ItemCount { get; init; }
+}
+public record CustomerMessageDraft(DateTime At, string Channel, string Recipient);
+public record CustomerData(Customer[] Customers, CustomerPurchase[] Purchases, decimal SpendPerPoint, int NextReceipt)
+{
+    public bool LoyaltyEnabled { get; init; } = true;
+    public bool RoundPointsToNearest { get; init; }
+    public CustomerMessageDraft[] MessageDrafts { get; init; } = [];
+}
 
 public sealed class CustomerStore
 {
@@ -62,12 +74,25 @@ public sealed class CustomerStore
 
     public void SetSpendPerPoint(decimal amount)
     {
-        EnsureLoaded();
-        Save(data with { SpendPerPoint = amount });
+        SetLoyalty(amount > 0, amount, Data.RoundPointsToNearest);
+    }
+
+    public void SetLoyalty(bool enabled, decimal amount, bool roundToNearest)
+    {
+        if (amount < 0 || (enabled && amount == 0))
+            throw new InvalidOperationException("Enter an amount greater than zero to enable points.");
+        Save(Data with { SpendPerPoint = amount, LoyaltyEnabled = enabled, RoundPointsToNearest = roundToNearest });
         Changed?.Invoke();
     }
 
-    public int CompleteSale(Guid? customer, decimal total, string items)
+    public void RecordMessageDraft(string channel, string recipient)
+    {
+        var entry = new CustomerMessageDraft(DateTime.Now, channel, recipient);
+        Save(Data with { MessageDrafts = [.. Data.MessageDrafts, entry] });
+        Changed?.Invoke();
+    }
+
+    public int CompleteSale(Guid? customer, decimal total, string items, int? itemCount = null)
     {
         EnsureLoaded();
         var receipt = data.NextReceipt;
@@ -76,10 +101,18 @@ public sealed class CustomerStore
         {
             if (!data.Customers.Any(item => item.Id == id))
                 throw new InvalidOperationException("Select an existing customer.");
-            var points = data.SpendPerPoint > 0 ? checked((int)decimal.Floor(total / data.SpendPerPoint)) : 0;
-            purchases = [.. purchases, new(id, $"RCP-{receipt:D6}", DateTime.Now, total, points, items)];
+            var earned = data.LoyaltyEnabled && data.SpendPerPoint > 0 ? Math.Max(0, total) / data.SpendPerPoint : 0;
+            var points = checked((int)(data.RoundPointsToNearest
+                ? decimal.Round(earned, 0, MidpointRounding.AwayFromZero) : decimal.Floor(earned)));
+            var purchase = new CustomerPurchase(id, $"RCP-{receipt:D6}", DateTime.Now, total, points, items)
+            {
+                ItemCount = itemCount
+            };
+            purchases = [.. purchases, purchase];
         }
         Save(data with { Purchases = purchases, NextReceipt = checked(receipt + 1) });
+        if (customer.HasValue)
+            Changed?.Invoke();
         return receipt;
     }
 

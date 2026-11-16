@@ -19,8 +19,11 @@ public sealed partial class SettingsView
     private static readonly (string Name, string Glyph)[] Sections =
     [
         ("Shop Information", Store), ("Receipt & Print", DashboardIcons.Receipt), ("Printer Setup", DashboardIcons.Printer),
-        ("Backup & Restore", DashboardIcons.Coins), ("License & Activation", Key), ("System", Sliders)
+        ("Backup & Restore", DashboardIcons.Coins), ("License & Activation", Key), ("Loyalty Settings", CustomerUi.Star), ("System", Sliders)
     ];
+
+    private Border? settingsHeader;
+    private readonly DockPanel settingsFooter = new();
 
     private DockPanel Build()
     {
@@ -31,6 +34,7 @@ public sealed partial class SettingsView
             Child = heading, BorderBrush = Stroke, BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(4, 0, 0, 16), Margin = new Thickness(0, 0, 0, 15)
         };
+        settingsHeader = header;
         DockPanel.SetDock(header, Dock.Top);
         root.Children.Add(header);
 
@@ -52,7 +56,8 @@ public sealed partial class SettingsView
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         page.Children.Add(form);
-        var footer = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
+        var footer = settingsFooter;
+        footer.Margin = new Thickness(0, 16, 0, 0);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         buttons.Children.Add(Button("Reset to Default", Reset, ResetIcon));
         buttons.Children.Add(Button("Save Changes", Save, Check, true));
@@ -99,6 +104,10 @@ public sealed partial class SettingsView
             menu.Children.Add(button);
         }
 
+        var showShopChrome = section == 5 ? Visibility.Collapsed : Visibility.Visible;
+        settingsFooter.Visibility = showShopChrome;
+        if (settingsHeader != null)
+            settingsHeader.Visibility = showShopChrome;
         content.Content = section switch
         {
             0 => ShopPage(),
@@ -106,6 +115,7 @@ public sealed partial class SettingsView
             2 => PrinterPage(),
             3 => BackupPage(),
             4 => LicensePage(),
+            5 => LoyaltyPage(),
             _ => SystemPage()
         };
     }

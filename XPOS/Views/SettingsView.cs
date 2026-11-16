@@ -42,8 +42,13 @@ public sealed partial class SettingsView : UserControl
     private Preferences draft = new();
     private int section;
 
-    public SettingsView()
+    private readonly Xpos.UI.Models.CustomerStore customerStore;
+
+    public SettingsView() : this(new Xpos.UI.Models.CustomerStore()) { }
+
+    public SettingsView(Xpos.UI.Models.CustomerStore customerStore)
     {
+        this.customerStore = customerStore;
         try
         {
             if (File.Exists(SettingsPath))

@@ -228,7 +228,7 @@ public partial class CheckoutView : UserControl
         {
             var items = string.Join(", ", cart.GroupBy(item => item.Id)
                 .Select(line => $"{line.Count()} × {line.First().Product.Name}"));
-            customers.CompleteSale(customerId, Total(), items);
+            customers.CompleteSale(customerId, Total(), items, cart.Count);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
         {
