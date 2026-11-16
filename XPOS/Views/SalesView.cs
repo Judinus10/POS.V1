@@ -16,25 +16,26 @@ public sealed class SalesView : UserControl
         public decimal Total => Quantity * Price;
     }
 
-    private record Receipt(int Number, DateTime At, string Payment, Line[] Lines, decimal Discount = 0)
+    private record Receipt(int Number, DateTime At, string Payment, Line[] Lines, decimal Discount = 0, decimal? PreviewListTotal = null)
     {
         public string Code => $"RCP-{Number:D6}";
         public decimal Subtotal => Lines.Sum(line => line.Total);
         public decimal Total => Subtotal - Discount;
+        public decimal ListTotal => PreviewListTotal ?? Total;
     }
 
     private static readonly DateTime SampleDate = new(2026, 11, 15);
     private static readonly Brush Green = Paint("#166400");
     private static readonly Brush BorderColor = Paint("#E1E5EA");
     private static readonly Brush Selected = Paint("#ECF9E4");
-    private static readonly double[] ReceiptWidths = [1.1, 1.6, .52, .8, 1];
+    private static readonly double[] ReceiptWidths = [1.08, 1.58, .50, .81, 1.15];
     private static readonly double[] LineWidths = [.3, 1.8, .43, 1, 1];
     private readonly Receipt[] receipts = BuildSamples();
     private readonly HashSet<int> returned = [1212, 1211];
 
     private readonly TextBox query = new();
-    private readonly DatePicker from = new() { SelectedDate = SampleDate };
-    private readonly DatePicker to = new() { SelectedDate = SampleDate };
+    private DateTime from = SampleDate;
+    private DateTime to = SampleDate;
     private readonly ComboBox payment = new() { ItemsSource = new[] { "All Payments", "Cash", "Card", "Other" }, SelectedIndex = 0 };
     private readonly ComboBox perPage = new() { ItemsSource = new[] { 8, 16, 24 }, SelectedIndex = 0 };
     private readonly StackPanel salesRows = new();
@@ -87,11 +88,12 @@ public sealed class SalesView : UserControl
         heading.Children.Add(Label("Find, view, reprint or return a past sale", 15));
         header.Children.Add(heading);
 
-        var top = new StackPanel();
+        var top = new StackPanel { Margin = new Thickness(0, 0, 0, 0) };
         DockPanel.SetDock(top, Dock.Top);
         root.Children.Add(top);
         var filters = GridOf(3.1, 2.8, 1.55, 1.05);
-        filters.Margin = new Thickness(0, 0, 0, 15);
+        filters.Height = 45;
+        filters.Margin = new Thickness(0, 0, 0, 16);
         top.Children.Add(filters);
         var search = new DockPanel();
         var searchIcon = Icon(DashboardIcons.Search, 22, Green);
@@ -112,40 +114,46 @@ public sealed class SalesView : UserControl
         field.Children.Add(hint);
         search.Children.Add(field);
         Place(filters, Frame(search), 0, new Thickness(0, 0, 14, 0));
-        var dates = GridOf(.29, 1.25, .26, 1.25);
+        var dates = GridOf(.33, 1.25, .28, 1.25);
         Place(dates, Icon(CalendarIcon, 18, Green), 0, new Thickness(8, 0, 0, 0));
-        from.VerticalAlignment = to.VerticalAlignment = VerticalAlignment.Center;
-        Place(dates, from, 1);
+        Place(dates, DateField("From date", from, value => from = value), 1);
         Place(dates, Label("to", 13), 2, new Thickness(8, 0, 0, 0));
-        Place(dates, to, 3, new Thickness(0, 0, 8, 0));
+        Place(dates, DateField("To date", to, value => to = value), 3, new Thickness(0, 0, 8, 0));
         Place(filters, Frame(dates), 1, new Thickness(0, 0, 14, 0));
         payment.Margin = new Thickness(0);
-        Place(filters, payment, 2, new Thickness(0, 0, 14, 0));
+        payment.Padding = new Thickness(12, 0, 8, 0);
+        payment.VerticalContentAlignment = VerticalAlignment.Center;
+        payment.BorderThickness = new Thickness(0);
+        payment.Background = Brushes.Transparent;
+        System.Windows.Automation.AutomationProperties.SetName(payment, "Payment method");
+        Place(filters, Frame(payment), 2, new Thickness(0, 0, 14, 0));
         var go = ProductsView.ActionButton("Search", Search, DashboardIcons.Search, true);
         go.Margin = new Thickness(0);
         go.Height = 43;
         Place(filters, go, 3);
 
-        var cards = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, 0, 16) };
-        cards.Children.Add(Metric("Total Sales", figures[0], DashboardIcons.Cart, "#EEF9E9", "#176500"));
-        cards.Children.Add(Metric("Transactions", figures[1], DashboardIcons.Receipt, "#EAF2FC", "#245AC8"));
-        cards.Children.Add(Metric("Returns", figures[2], ReturnIcon, "#F4EEFC", "#7228C2"));
-        cards.Children.Add(Metric("Discounts", figures[3], DashboardIcons.Tag, "#FCF6E4", "#A96600", true));
+        var cards = GridOf(1.00, .90, 1.04, 1.24);
+        cards.Margin = new Thickness(0, 0, 0, 16);
+        Place(cards, Metric("Total Sales", figures[0], DashboardIcons.Cart, "#EEF9E9", "#176500"), 0);
+        Place(cards, Metric("Transactions", figures[1], DashboardIcons.Receipt, "#EAF2FC", "#245AC8"), 1);
+        Place(cards, Metric("Returns", figures[2], ReturnIcon, "#F4EEFC", "#7228C2"), 2);
+        Place(cards, Metric("Discounts", figures[3], DashboardIcons.Tag, "#FCF6E4", "#A96600", true), 3);
         top.Children.Add(cards);
 
-        var footer = new DockPanel { Margin = new Thickness(4, 12, 0, 12) };
+        var footer = new DockPanel { Margin = new Thickness(4, 15, 0, 16) };
         DockPanel.SetDock(footer, Dock.Bottom);
         root.Children.Add(footer);
-        DockPanel.SetDock(navigation, Dock.Right);
-        footer.Children.Add(navigation);
+        DockPanel.SetDock(pageLabel, Dock.Left);
+        footer.Children.Add(pageLabel);
+        var pager = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         var size = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 12, 0) };
         size.Children.Add(Label("Rows per page:", 13, true));
         perPage.Width = 66;
         perPage.Margin = new Thickness(9, 0, 0, 0);
         size.Children.Add(perPage);
-        DockPanel.SetDock(size, Dock.Right);
-        footer.Children.Add(size);
-        footer.Children.Add(pageLabel);
+        pager.Children.Add(size);
+        pager.Children.Add(navigation);
+        footer.Children.Add(pager);
 
         var body = GridOf(1.4, 1);
         root.Children.Add(body);
@@ -156,7 +164,7 @@ public sealed class SalesView : UserControl
 
     private void Search()
     {
-        if (from.SelectedDate is not DateTime start || to.SelectedDate is not DateTime end || start > end)
+        if (from > to)
         {
             Ui.Notice("Choose a valid start and end date.");
             return;
@@ -164,7 +172,7 @@ public sealed class SalesView : UserControl
 
         var key = query.Text.Trim();
         filtered = receipts.Where(receipt =>
-            receipt.At.Date >= start.Date && receipt.At.Date <= end.Date &&
+            receipt.At.Date >= from.Date && receipt.At.Date <= to.Date &&
             (payment.SelectedIndex == 0 || receipt.Payment == payment.SelectedItem as string) &&
             (receipt.Code.Contains(key, StringComparison.OrdinalIgnoreCase) ||
              "Operator".Contains(key, StringComparison.OrdinalIgnoreCase) ||
@@ -192,7 +200,7 @@ public sealed class SalesView : UserControl
             var color = active ? Green : Paint("#151819");
             var row = GridRow(ReceiptWidths,
                 [receipt.Code, receipt.At.ToString("dd MMM yyyy, hh:mm tt"), receipt.Lines.Length.ToString(),
-                 receipt.Payment, Money(receipt.Total)], 41, active: active);
+                 receipt.Payment, Money(receipt.ListTotal)], 41, active: active);
             foreach (TextBlock label in row.Children)
             {
                 label.Foreground = color;
@@ -208,7 +216,7 @@ public sealed class SalesView : UserControl
         if (window.Length == 0)
             salesRows.Children.Add(new Border { Padding = new Thickness(14), Child = Label("No matching transactions", 14) });
 
-        figures[0].Text = Money(filtered.Sum(receipt => receipt.Total));
+        figures[0].Text = Money(filtered.Sum(receipt => receipt.ListTotal));
         figures[1].Text = filtered.Length.ToString();
         var refunds = filtered.Where(receipt => returned.Contains(receipt.Number)).ToArray();
         figures[2].Text = $"{refunds.Length}   ({Money(refunds.Sum(receipt => receipt.Total))})";
@@ -248,7 +256,16 @@ public sealed class SalesView : UserControl
         DockPanel.SetDock(badge, Dock.Right);
         head.Children.Add(badge);
         var heading = Heading($"Receipt: {receipt.Code}", DashboardIcons.Receipt, 18);
-        heading.Children.Add(Label($"{receipt.At:dd MMM yyyy, hh:mm tt}   |   Cashier: Operator", 12));
+        var metadata = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 4, 0, 0) };
+        metadata.Children.Add(Icon(CalendarIcon, 14, Green));
+        var time = Label(receipt.At.ToString("dd MMM yyyy, hh:mm tt"), 12);
+        time.Margin = new Thickness(6, 0, 12, 0);
+        metadata.Children.Add(time);
+        metadata.Children.Add(Icon("M 16,6 A 4,4 0 1 1 8,6 A 4,4 0 1 1 16,6 M 5,21 V 18 A 7,6 0 0 1 19,18 V 21 Z", 14, Green));
+        var cashier = Label("Cashier: Operator", 12);
+        cashier.Margin = new Thickness(6, 0, 0, 0);
+        metadata.Children.Add(cashier);
+        heading.Children.Add(metadata);
         head.Children.Add(heading);
         details.Children.Add(head);
 
@@ -270,7 +287,9 @@ public sealed class SalesView : UserControl
     {
         var button = ProductsView.ActionButton(title, () => { page = index; RefreshList(); }, primary: enabled && index == page);
         button.IsEnabled = enabled;
-        button.Padding = new Thickness(8, 5, 8, 5);
+        button.MinWidth = 32;
+        button.Height = 35;
+        button.Padding = new Thickness(6, 4, 6, 4);
         button.Margin = new Thickness(3, 0, 0, 0);
         navigation.Children.Add(button);
     }
@@ -325,14 +344,55 @@ public sealed class SalesView : UserControl
                 new("Milk Powder 400 g", 1, 1250), new("Bread (Loaf)", 2, 220),
                 new("Eggs (Pack of 10)", 1, 680), new("Rice (White) 1 kg", 1, 320),
                 new("Cooking Oil 1 L", 1, 1180), new("Tea Leaves 200 g", 1, 560)
-            ], 350),
+            ], 350, PreviewListTotal: 2580),
             Sample(1247, 10, 28, "Cash", 4, 1245), Sample(1246, 10, 15, "Card", 8, 5320),
             Sample(1245, 9, 56, "Cash", 3, 980), Sample(1244, 9, 41, "Card", 7, 3760),
             Sample(1243, 9, 20, "Cash", 5, 2150), Sample(1242, 8, 55, "Cash", 2, 680),
             Sample(1241, 8, 32, "Card", 4, 1980)
         ];
         return [.. initial, .. Enumerable.Range(0, 30).Select(index =>
-            Sample(1240 - index, 8, 24 - index * 3, index % 2 == 0 ? "Cash" : "Card", 1, index >= 28 ? 280 : 146.25m))];
+            Sample(1240 - index, 8, 24 - index * 3, index % 2 == 0 ? "Cash" : "Card", 1, index >= 28 ? 280 : index == 27 ? 195 : 200))];
+    }
+
+    private static Grid DateField(string name, DateTime date, Action<DateTime> update)
+    {
+        var container = new Grid();
+        var calendar = new Calendar { SelectedDate = date, DisplayDate = date };
+        var label = Label(date.ToString("dd MMM yyyy"), 13, true);
+        var button = new Button
+        {
+            Content = label, Template = RowTemplate.Value, Margin = new Thickness(0),
+            Background = Brushes.Transparent, HorizontalContentAlignment = HorizontalAlignment.Center
+        };
+        System.Windows.Automation.AutomationProperties.SetName(button, name);
+        var popup = new Popup
+        {
+            Child = calendar, PlacementTarget = button, Placement = PlacementMode.Bottom,
+            StaysOpen = false, AllowsTransparency = true
+        };
+        button.Click += (_, _) => { popup.IsOpen = !popup.IsOpen; };
+        popup.Opened += (_, _) => calendar.Focus();
+        calendar.SelectedDatesChanged += (_, _) =>
+        {
+            if (calendar.SelectedDate is not DateTime value)
+                return;
+            label.Text = value.ToString("dd MMM yyyy");
+            update(value);
+            popup.IsOpen = false;
+            button.Focus();
+        };
+        calendar.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is Key.Escape or Key.Enter)
+            {
+                popup.IsOpen = false;
+                button.Focus();
+                e.Handled = true;
+            }
+        };
+        container.Children.Add(button);
+        container.Children.Add(popup);
+        return container;
     }
 
     private static readonly Lazy<ControlTemplate> RowTemplate = new(() => (ControlTemplate)XamlReader.Parse("""
