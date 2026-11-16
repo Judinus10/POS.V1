@@ -24,7 +24,7 @@ public sealed partial class SettingsView
 
     private DockPanel Build()
     {
-        var root = new DockPanel { Margin = new Thickness(0, 0, 0, 15) };
+        var root = new DockPanel { Margin = new Thickness(0, 0, 0, 22) };
         var heading = Heading("Settings", "Configure your shop, receipt, devices and system", DashboardIcons.Settings, 29, 43);
         var header = new Border
         {
@@ -43,7 +43,15 @@ public sealed partial class SettingsView
         };
         Place(panel, sectionNavigation, 0);
 
-        var page = new DockPanel();
+        var page = new Grid();
+        page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var form = new ScrollViewer
+        {
+            Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        page.Children.Add(form);
         var footer = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         buttons.Children.Add(Button("Reset to Default", Reset, ResetIcon));
@@ -60,9 +68,8 @@ public sealed partial class SettingsView
         footer.Children.Add(buttons);
         feedback.TextWrapping = TextWrapping.Wrap;
         footer.Children.Add(feedback);
-        DockPanel.SetDock(footer, Dock.Bottom);
+        Grid.SetRow(footer, 1);
         page.Children.Add(footer);
-        page.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Place(panel, page, 1, new Thickness(10, 0, 0, 0));
         return root;
     }
@@ -134,8 +141,6 @@ public sealed partial class SettingsView
         leftPrefs.Children.Add(Preference("Currency", Choice(draft.Currency,
             ["LKR – Sri Lankan Rupee (LKR)"], value => draft = draft with { Currency = value }), 1));
         var vatField = Input(draft.Vat, value => draft = draft with { Vat = value });
-        vatField.BorderThickness = new Thickness(0);
-        vatField.VerticalContentAlignment = VerticalAlignment.Center;
         System.Windows.Automation.AutomationProperties.SetName(vatField, "Tax / VAT Rate");
         var percent = new DockPanel();
         var unit = new Border
@@ -145,7 +150,7 @@ public sealed partial class SettingsView
         };
         DockPanel.SetDock(unit, Dock.Right);
         percent.Children.Add(unit);
-        percent.Children.Add(vatField);
+        percent.Children.Add(new Border { Child = vatField, Padding = new Thickness(10, 0, 10, 0) });
         leftPrefs.Children.Add(Preference("Tax / VAT Rate", percent, 1));
         leftPrefs.Children.Add(Toggle("Show product images in checkout", draft.Images, value => draft = draft with { Images = value }));
         leftPrefs.Children.Add(Toggle("Enable stock tracking (Pilot)", draft.Stock, value => draft = draft with { Stock = value }));
@@ -329,13 +334,20 @@ public sealed partial class SettingsView
         caption.Margin = new Thickness(0, 0, 0, 5);
         row.Children.Add(caption);
         var input = Input(value, change);
-        input.Height = multiline ? 103 : 36;
         input.AcceptsReturn = multiline;
         input.TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap;
         input.VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
-        input.VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center;
+        input.VerticalAlignment = multiline ? VerticalAlignment.Stretch : VerticalAlignment.Center;
         System.Windows.Automation.AutomationProperties.SetName(input, label);
-        row.Children.Add(input);
+        var frame = new Border
+        {
+            Child = input, Height = multiline ? 103 : 36, CornerRadius = new CornerRadius(8),
+            Background = Brushes.White, BorderBrush = Stroke, BorderThickness = new Thickness(1),
+            Padding = multiline ? new Thickness(10, 7, 10, 7) : new Thickness(10, 0, 10, 0)
+        };
+        input.IsKeyboardFocusWithinChanged += (_, _) =>
+            frame.BorderBrush = input.IsKeyboardFocusWithin ? Green : Stroke;
+        row.Children.Add(frame);
         return row;
     }
 
@@ -343,8 +355,9 @@ public sealed partial class SettingsView
     {
         var field = new TextBox
         {
-            Text = value, Template = InputTemplate.Value, Margin = new Thickness(0), Padding = new Thickness(10, 6, 10, 6),
-            FontSize = 15, Background = Brushes.White, BorderBrush = Stroke, BorderThickness = new Thickness(1)
+            Text = value, Style = null, Margin = new Thickness(0), Padding = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center, FontSize = 15, Foreground = Ink,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0)
         };
         field.TextChanged += (_, _) => change(field.Text);
         return field;
@@ -448,22 +461,6 @@ public sealed partial class SettingsView
             <Trigger Property="IsKeyboardFocused" Value="True">
               <Setter TargetName="Surface" Property="BorderBrush" Value="#398822"/>
               <Setter TargetName="Surface" Property="BorderThickness" Value="1"/>
-            </Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-        """);
-
-    private static readonly Lazy<ControlTemplate> InputTemplate = Template("""
-        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="TextBox">
-          <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="8"
-                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                  Padding="{TemplateBinding Padding}">
-            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-          </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Surface" Property="BorderBrush" Value="#398822"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
