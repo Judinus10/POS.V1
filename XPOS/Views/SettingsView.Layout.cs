@@ -1,0 +1,519 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using Shape = System.Windows.Shapes.Path;
+
+namespace Xpos.UI.Views;
+
+public sealed partial class SettingsView
+{
+    private static readonly Brush Green = Paint("#176500"), Ink = Paint("#16191F"), Stroke = Paint("#DDE1E7");
+    private const string Store = "M 3,10 L 5,3 H 19 L 21,10 V 13 H 3 Z M 5,13 V 22 H 19 V 13 M 9,22 V 16 H 15 V 22 M 8,10 V 13 M 16,10 V 13";
+    private const string Sliders = "M 2,5 H 6 M 11,5 H 22 M 2,12 H 14 M 19,12 H 22 M 2,19 H 8 M 13,19 H 22 M 11,5 A 2.5,2.5 0 1 1 6,5 A 2.5,2.5 0 1 1 11,5 M 19,12 A 2.5,2.5 0 1 1 14,12 A 2.5,2.5 0 1 1 19,12 M 13,19 A 2.5,2.5 0 1 1 8,19 A 2.5,2.5 0 1 1 13,19";
+    private const string Key = "M 14,3 A 6,6 0 1 1 14,15 L 7,22 H 2 V 17 L 9,10 A 6,6 0 0 1 14,3 Z M 17,8 H 18";
+    private const string ResetIcon = "M 3,4 V 10 H 9 M 3,10 A 9,9 0 1 1 4,17";
+    private const string Check = "M 3,12 L 9,18 L 22,4";
+    private const string ImageIcon = "M 2,3 H 22 V 21 H 2 Z M 2,18 L 8,11 L 12,15 L 16,9 L 22,15";
+    private const string Trash = "M 3,6 H 21 M 8,6 V 3 H 16 V 6 M 5,6 L 6,22 H 18 L 19,6 M 10,10 V 18 M 14,10 V 18";
+    private static readonly (string Name, string Glyph)[] Sections =
+    [
+        ("Shop Information", Store), ("Receipt & Print", DashboardIcons.Receipt), ("Printer Setup", DashboardIcons.Printer),
+        ("Backup & Restore", DashboardIcons.Coins), ("License & Activation", Key), ("System", Sliders)
+    ];
+
+    private DockPanel Build()
+    {
+        var root = new DockPanel { Margin = new Thickness(0, 0, 0, 15) };
+        var heading = Heading("Settings", "Configure your shop, receipt, devices and system", DashboardIcons.Settings, 29, 43);
+        var header = new Border
+        {
+            Child = heading, BorderBrush = Stroke, BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(4, 0, 0, 16), Margin = new Thickness(0, 0, 0, 15)
+        };
+        DockPanel.SetDock(header, Dock.Top);
+        root.Children.Add(header);
+
+        var panel = Columns(238, 853);
+        root.Children.Add(panel);
+        menu.Margin = new Thickness(0, 8, 13, 0);
+        var sectionNavigation = new Border
+        {
+            Child = menu, BorderBrush = Paint("#EDF0F3"), BorderThickness = new Thickness(0, 0, 1, 0)
+        };
+        Place(panel, sectionNavigation, 0);
+
+        var page = new DockPanel();
+        var footer = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(Button("Reset to Default", Reset, ResetIcon));
+        buttons.Children.Add(Button("Save Changes", Save, Check, true));
+        foreach (Button button in buttons.Children)
+        {
+            button.Height = 42;
+            button.Padding = new Thickness(15, 0, 15, 0);
+            button.Margin = new Thickness(19, 0, 0, 0);
+        }
+        ((Button)buttons.Children[0]).MinWidth = 170;
+        ((Button)buttons.Children[1]).MinWidth = 180;
+        DockPanel.SetDock(buttons, Dock.Right);
+        footer.Children.Add(buttons);
+        feedback.TextWrapping = TextWrapping.Wrap;
+        footer.Children.Add(feedback);
+        DockPanel.SetDock(footer, Dock.Bottom);
+        page.Children.Add(footer);
+        page.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        Place(panel, page, 1, new Thickness(10, 0, 0, 0));
+        return root;
+    }
+
+    private void DisplaySection()
+    {
+        menu.Children.Clear();
+        for (var index = 0; index < Sections.Length; index++)
+        {
+            var tab = index;
+            var (name, glyph) = Sections[index];
+            var selected = tab == section;
+            var icon = Icon(glyph, 23, selected ? Green : Ink);
+            icon.Margin = new Thickness(0, 0, 19, 0);
+            var label = Label(name, 15, selected, selected ? Green : Ink);
+            var row = new DockPanel();
+            row.Children.Add(icon);
+            row.Children.Add(label);
+            var button = new Button
+            {
+                Content = row, Background = selected ? Paint("#E4F5DA") : Brushes.Transparent,
+                Template = NavigationTemplate.Value, MinHeight = 46, Padding = new Thickness(15, 4, 6, 4),
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            button.Click += (_, _) => { section = tab; DisplaySection(); };
+            System.Windows.Automation.AutomationProperties.SetName(button, name);
+            menu.Children.Add(button);
+        }
+
+        content.Content = section switch
+        {
+            0 => ShopPage(),
+            1 => ReceiptPage(),
+            2 => PrinterPage(),
+            3 => BackupPage(),
+            4 => LicensePage(),
+            _ => SystemPage()
+        };
+    }
+
+    private StackPanel ShopPage()
+    {
+        var page = new StackPanel();
+        var shop = new StackPanel();
+        shop.Children.Add(Heading("Shop Information", "Basic information used in receipts and reports", Store, 21, 32));
+        var identity = Columns(393, 373, 221);
+        identity.Margin = new Thickness(0, 14, 0, 0);
+        var profileFields = new Thickness(0, 0, 24, 0);
+        var left = new StackPanel();
+        left.Children.Add(Field("Shop Name *", draft.Name, value => draft = draft with { Name = value }));
+        left.Children.Add(Field("Address", draft.Address, value => draft = draft with { Address = value }, multiline: true));
+        Place(identity, left, 0, profileFields);
+        var middle = new StackPanel();
+        middle.Children.Add(Field("Phone", draft.Phone, value => draft = draft with { Phone = value }));
+        middle.Children.Add(Field("Email", draft.Email, value => draft = draft with { Email = value }));
+        middle.Children.Add(Field("Tax / Registration No. (Optional)", draft.TaxNumber, value => draft = draft with { TaxNumber = value }));
+        Place(identity, middle, 1, profileFields);
+        Place(identity, LogoCard(), 2);
+        shop.Children.Add(identity);
+        var shopCard = Card(shop, 16);
+        shopCard.MinHeight = 294;
+        page.Children.Add(shopCard);
+
+        var business = new StackPanel();
+        business.Children.Add(Heading("Business Preferences", "General settings for the application", Sliders, 21, 32));
+        var preferences = Columns(1, 1);
+        preferences.Margin = new Thickness(0, 14, 0, 2);
+        var leftPrefs = new StackPanel();
+        leftPrefs.Children.Add(Preference("Currency", Choice(draft.Currency,
+            ["LKR – Sri Lankan Rupee (LKR)"], value => draft = draft with { Currency = value }), 1));
+        var vatField = Input(draft.Vat, value => draft = draft with { Vat = value });
+        vatField.BorderThickness = new Thickness(0);
+        vatField.VerticalContentAlignment = VerticalAlignment.Center;
+        System.Windows.Automation.AutomationProperties.SetName(vatField, "Tax / VAT Rate");
+        var percent = new DockPanel();
+        var unit = new Border
+        {
+            Child = Label("%", 15, true), Background = Paint("#ECEDEF"), Padding = new Thickness(12, 0, 12, 0),
+            CornerRadius = new CornerRadius(0, 8, 8, 0)
+        };
+        DockPanel.SetDock(unit, Dock.Right);
+        percent.Children.Add(unit);
+        percent.Children.Add(vatField);
+        leftPrefs.Children.Add(Preference("Tax / VAT Rate", percent, 1));
+        leftPrefs.Children.Add(Toggle("Show product images in checkout", draft.Images, value => draft = draft with { Images = value }));
+        leftPrefs.Children.Add(Toggle("Enable stock tracking (Pilot)", draft.Stock, value => draft = draft with { Stock = value }));
+        Place(preferences, leftPrefs, 0, new Thickness(0, 0, 27, 0));
+        var rightPrefs = new StackPanel();
+        rightPrefs.Children.Add(Preference("Default Discount Type", Choice(draft.DiscountType,
+            ["Percentage (%)", "Fixed Amount (LKR)"], value => draft = draft with { DiscountType = value }), 1.25));
+        rightPrefs.Children.Add(Preference("Item Search Behavior", Choice(draft.SearchBehavior,
+            ["Name or Barcode", "Name Only", "Barcode Only"], value => draft = draft with { SearchBehavior = value }), 1.25));
+        rightPrefs.Children.Add(Toggle("Allow item discount in checkout", draft.ItemDiscount, value => draft = draft with { ItemDiscount = value }));
+        rightPrefs.Children.Add(Toggle("Play beep sound on barcode scan", draft.Beep, value => draft = draft with { Beep = value }));
+        Place(preferences, rightPrefs, 1);
+        business.Children.Add(preferences);
+        var businessCard = Card(business, 16);
+        businessCard.MinHeight = 280;
+        businessCard.Margin = new Thickness(0, 13, 0, 0);
+        page.Children.Add(businessCard);
+        return page;
+    }
+
+    private Border LogoCard()
+    {
+        var panel = new StackPanel();
+        var caption = Label("Shop Logo", 14);
+        caption.HorizontalAlignment = HorizontalAlignment.Center;
+        panel.Children.Add(caption);
+        var preview = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        if (!draft.DisplayLogo)
+        {
+            var missing = Label("No logo", 14);
+            missing.HorizontalAlignment = HorizontalAlignment.Center;
+            preview.Children.Add(missing);
+        }
+        else if (!string.IsNullOrEmpty(draft.Logo))
+        {
+            try
+            {
+                preview.Children.Add(new Image { Source = Decode(draft.Logo), Height = 75, Stretch = Stretch.Uniform });
+            }
+            catch (Exception error) when (IsFileError(error) || error is NotSupportedException or ArgumentException)
+            {
+                preview.Children.Add(Label("Logo unavailable", 14));
+            }
+        }
+        else
+        {
+            var mark = new Canvas { Width = 64, Height = 53, HorizontalAlignment = HorizontalAlignment.Center };
+            mark.Children.Add(new Shape { Fill = Ink, Data = Geometry.Parse("M 46,0 H 64 L 43,27 L 64,53 H 46 L 23,27 Z") });
+            mark.Children.Add(new Shape { Fill = Paint("#6BD000"), Data = Geometry.Parse("M 0,0 H 19 L 40,27 L 19,53 H 0 L 21,27 Z") });
+            preview.Children.Add(mark);
+            var wordmark = Label("XPOS Grocery", 15, true);
+            wordmark.HorizontalAlignment = HorizontalAlignment.Center;
+            wordmark.Margin = new Thickness(0, 7, 0, 0);
+            preview.Children.Add(wordmark);
+        }
+        var frame = Card(preview, 8);
+        frame.Height = 122;
+        frame.CornerRadius = new CornerRadius(17);
+        frame.Margin = new Thickness(8, 7, 8, 10);
+        panel.Children.Add(frame);
+        var actions = Columns(1, 1);
+        var change = Button("Change", ChangeLogo, ImageIcon);
+        var remove = Button("Remove", () =>
+        {
+            draft = draft with { DisplayLogo = false, Logo = "" };
+            DisplaySection();
+        }, Trash);
+        remove.BorderBrush = Paint("#BB2929");
+        if (remove.Content is StackPanel stack)
+        {
+            foreach (var icon in stack.Children.OfType<Shape>())
+                icon.Stroke = Paint("#BB2929");
+            foreach (var label in stack.Children.OfType<TextBlock>())
+                label.Foreground = Paint("#BB2929");
+        }
+        change.Padding = remove.Padding = new Thickness(4, 5, 4, 5);
+        change.Height = remove.Height = 31;
+        foreach (var action in new[] { change, remove })
+        {
+            if (action.Content is not StackPanel actionContent)
+                continue;
+            foreach (var text in actionContent.Children.OfType<TextBlock>())
+                text.FontSize = 11.5;
+            foreach (var glyph in actionContent.Children.OfType<Shape>())
+            {
+                glyph.Width = glyph.Height = 14;
+                glyph.Margin = new Thickness(0, 0, 5, 0);
+            }
+        }
+        Place(actions, change, 0, new Thickness(0, 0, 5, 0));
+        Place(actions, remove, 1);
+        panel.Children.Add(actions);
+        var card = Card(panel, 8, 13);
+        card.Background = Paint("#F8F9FB");
+        card.VerticalAlignment = VerticalAlignment.Top;
+        return card;
+    }
+
+    private Border ReceiptPage()
+    {
+        var body = SectionBody("Receipt & Print", "Customize receipt paper size and footer text", DashboardIcons.Receipt);
+        body.Children.Add(Preference("Paper width", Choice(draft.Paper, ["80 mm", "58 mm"],
+            value => draft = draft with { Paper = value }), 1));
+        body.Children.Add(Field("Receipt footer", draft.ReceiptFooter, value => draft = draft with { ReceiptFooter = value }, multiline: true));
+        body.Children.Add(Toggle("Show shop logo on receipts", draft.DisplayLogo, value => draft = draft with { DisplayLogo = value }));
+        return Card(body, 16);
+    }
+
+    private Border PrinterPage()
+    {
+        var body = SectionBody("Printer Setup", "Choose the preferred printer for this Windows device", DashboardIcons.Printer);
+        var name = Label(draft.Printer, 15, true);
+        body.Children.Add(name);
+        var button = Button("Choose Printer", () =>
+        {
+            var dialog = new PrintDialog();
+            if (dialog.ShowDialog() != true || dialog.PrintQueue is null)
+                return;
+            draft = draft with { Printer = dialog.PrintQueue.FullName };
+            name.Text = draft.Printer;
+        }, DashboardIcons.Printer);
+        button.HorizontalAlignment = HorizontalAlignment.Left;
+        button.Margin = new Thickness(0, 11, 0, 0);
+        body.Children.Add(button);
+        return Card(body, 16);
+    }
+
+    private Border BackupPage()
+    {
+        var body = SectionBody("Backup & Restore", "Export or restore shop settings from a JSON file", DashboardIcons.Coins);
+        var actions = new WrapPanel();
+        actions.Children.Add(Button("Export Settings", ExportSettings, DashboardIcons.Receipt, true));
+        actions.Children.Add(Button("Restore Settings", ImportSettings, ResetIcon));
+        body.Children.Add(actions);
+        return Card(body, 16);
+    }
+
+    private Border LicensePage()
+    {
+        var body = SectionBody("License & Activation", "License information for this installation", Key);
+        body.Children.Add(Label("UI Preview", 18, true, Green));
+        body.Children.Add(Label("Activation service unavailable in this preview.", 14));
+        return Card(body, 16);
+    }
+
+    private Border SystemPage()
+    {
+        var body = SectionBody("System", "Application and workstation information", Sliders);
+        body.Children.Add(Preference("Version", Label("v1.0.0 (UI Preview)", 14), 1));
+        body.Children.Add(Preference("Mode", Label("Local mode", 14), 1));
+        body.Children.Add(Preference("Workstation", Label(Environment.MachineName, 14), 1));
+        return Card(body, 16);
+    }
+
+    private static StackPanel SectionBody(string title, string caption, string glyph)
+    {
+        var body = new StackPanel();
+        var heading = Heading(title, caption, glyph, 21, 30);
+        heading.Margin = new Thickness(0, 0, 0, 17);
+        body.Children.Add(heading);
+        return body;
+    }
+
+    private static DockPanel Heading(string title, string caption, string glyph, int size, int iconSize)
+    {
+        var header = new DockPanel();
+        var icon = Icon(glyph, iconSize, Green);
+        icon.Margin = new Thickness(0, 0, 15, 0);
+        header.Children.Add(icon);
+        var labels = new StackPanel();
+        labels.Children.Add(Label(title, size, true));
+        labels.Children.Add(Label(caption, 14, color: Paint("#41475B")));
+        header.Children.Add(labels);
+        return header;
+    }
+
+    private static StackPanel Field(string label, string value, Action<string> change, bool multiline = false)
+    {
+        var row = new StackPanel { Margin = new Thickness(0, 0, 0, 13) };
+        var caption = Label(label, 14);
+        caption.Margin = new Thickness(0, 0, 0, 5);
+        row.Children.Add(caption);
+        var input = Input(value, change);
+        input.Height = multiline ? 103 : 36;
+        input.AcceptsReturn = multiline;
+        input.TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        input.VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
+        input.VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center;
+        System.Windows.Automation.AutomationProperties.SetName(input, label);
+        row.Children.Add(input);
+        return row;
+    }
+
+    private static TextBox Input(string value, Action<string> change)
+    {
+        var field = new TextBox
+        {
+            Text = value, Template = InputTemplate.Value, Margin = new Thickness(0), Padding = new Thickness(10, 6, 10, 6),
+            FontSize = 15, Background = Brushes.White, BorderBrush = Stroke, BorderThickness = new Thickness(1)
+        };
+        field.TextChanged += (_, _) => change(field.Text);
+        return field;
+    }
+
+    private static ComboBox Choice(string selected, string[] values, Action<string> change)
+    {
+        var picker = new ComboBox
+        {
+            ItemsSource = values, SelectedIndex = Math.Max(0, Array.IndexOf(values, selected)),
+            Template = ComboTemplate.Value, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            Margin = new Thickness(0), Padding = new Thickness(0), FontSize = 14
+        };
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedItem is string option)
+                change(option);
+        };
+        return picker;
+    }
+
+    private static Grid Preference(string title, FrameworkElement input, double width)
+    {
+        var row = Columns(width, 2);
+        row.Height = 36;
+        row.Margin = new Thickness(0, 5, 0, 13);
+        Place(row, Label(title, 14), 0, new Thickness(0, 0, 6, 0));
+        System.Windows.Automation.AutomationProperties.SetName(input, title);
+        Place(row, input is Control ? Card(input, 0, 8) : input is DockPanel ? Card(input, 0, 8) : input, 1);
+        return row;
+    }
+
+    private static CheckBox Toggle(string title, bool isEnabled, Action<bool> change)
+    {
+        var button = new CheckBox
+        {
+            Content = title, IsChecked = isEnabled, Template = ToggleTemplate.Value, FontSize = 14,
+            Margin = new Thickness(0, 5, 0, 10), Foreground = Ink, VerticalContentAlignment = VerticalAlignment.Center
+        };
+        button.Checked += (_, _) => change(true);
+        button.Unchecked += (_, _) => change(false);
+        return button;
+    }
+
+    private static Button Button(string title, Action action, string glyph, bool primary = false)
+    {
+        var button = ProductsView.ActionButton(title, action, glyph, primary);
+        button.Margin = new Thickness(0, 0, 8, 0);
+        if (primary)
+            button.Background = new LinearGradientBrush(Color.FromRgb(37, 119, 7), Color.FromRgb(16, 80, 4), 35);
+        return button;
+    }
+
+    private static Border Card(UIElement body, double padding, double radius = 12) => new()
+    {
+        Child = body, Background = Brushes.White, BorderBrush = Stroke, BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(radius), Padding = new Thickness(padding)
+    };
+
+    private static Grid Columns(params double[] widths)
+    {
+        var grid = new Grid();
+        foreach (var width in widths)
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width, GridUnitType.Star) });
+        return grid;
+    }
+
+    private static void Place(Grid grid, FrameworkElement item, int column, Thickness margin = default)
+    {
+        Grid.SetColumn(item, column);
+        item.Margin = margin;
+        grid.Children.Add(item);
+    }
+
+    private static Shape Icon(string path, int size, Brush color) => new()
+    {
+        Data = Geometry.Parse(path), Width = size, Height = size, Stroke = color, Stretch = Stretch.Uniform,
+        StrokeThickness = 2.1, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+        StrokeLineJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static TextBlock Label(string text, double size, bool bold = false, Brush? color = null) => new()
+    {
+        Text = text, FontSize = size, FontWeight = bold ? FontWeights.Bold : FontWeights.Normal,
+        VerticalAlignment = VerticalAlignment.Center, Foreground = color ?? Ink, TextTrimming = TextTrimming.CharacterEllipsis
+    };
+
+    private static Brush Paint(string hex) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+
+    private static Lazy<ControlTemplate> Template(string markup) =>
+        new(() => (ControlTemplate)System.Windows.Markup.XamlReader.Parse(markup));
+
+    private static readonly Lazy<ControlTemplate> NavigationTemplate = Template("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+          <Border x:Name="Surface" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="9">
+            <ContentPresenter VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#EAF6E4"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Surface" Property="BorderBrush" Value="#398822"/>
+              <Setter TargetName="Surface" Property="BorderThickness" Value="1"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+
+    private static readonly Lazy<ControlTemplate> InputTemplate = Template("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="TextBox">
+          <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="8"
+                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                  Padding="{TemplateBinding Padding}">
+            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Surface" Property="BorderBrush" Value="#398822"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+
+    private static readonly Lazy<ControlTemplate> ToggleTemplate = Template("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="CheckBox">
+          <DockPanel Background="Transparent">
+            <Border x:Name="Track" Width="47" Height="23" Background="#A9ADB5" CornerRadius="12" Margin="0,0,12,0">
+              <Ellipse x:Name="Thumb" Width="17" Height="17" Fill="White" HorizontalAlignment="Left" Margin="3,0"/>
+            </Border>
+            <ContentPresenter VerticalAlignment="Center"/>
+          </DockPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Track" Property="Background" Value="#176500"/>
+              <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Track" Property="BorderBrush" Value="#263238"/>
+              <Setter TargetName="Track" Property="BorderThickness" Value="1"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+
+    private static readonly Lazy<ControlTemplate> ComboTemplate = Template("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ComboBox">
+          <Grid>
+            <ToggleButton Focusable="False" ClickMode="Press"
+              IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+              <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+                <Border Background="Transparent" Padding="0,0,13,0">
+                  <Path Data="M 0,0 L 4,4 L 8,0" Stroke="#202427" StrokeThickness="1.5"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Border>
+              </ControlTemplate></ToggleButton.Template>
+            </ToggleButton>
+            <ContentPresenter Margin="10,0,24,0" IsHitTestVisible="False" VerticalAlignment="Center"
+              Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True"
+                   IsOpen="{TemplateBinding IsDropDownOpen}">
+              <Border Background="White" BorderBrush="#DDE1E7" BorderThickness="1"
+                      MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                <ScrollViewer MaxHeight="230"><ItemsPresenter/></ScrollViewer>
+              </Border>
+            </Popup>
+          </Grid>
+        </ControlTemplate>
+        """);
+}
