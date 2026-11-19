@@ -27,6 +27,28 @@
    </Setter.Value>
   </Setter>
  </Style>
+ <ControlTemplate x:Key="VerticalScrollTemplate" TargetType="ScrollBar">
+  <Grid Background="Transparent" SnapsToDevicePixels="True">
+   <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True"
+    Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+    Value="{TemplateBinding Value}" ViewportSize="{TemplateBinding ViewportSize}">
+    <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPageButton}" Command="{x:Static ScrollBar.PageUpCommand}"/></Track.DecreaseRepeatButton>
+    <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb>
+    <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPageButton}" Command="{x:Static ScrollBar.PageDownCommand}"/></Track.IncreaseRepeatButton>
+   </Track>
+  </Grid>
+ </ControlTemplate>
+ <ControlTemplate x:Key="HorizontalScrollTemplate" TargetType="ScrollBar">
+  <Grid Background="Transparent" SnapsToDevicePixels="True">
+   <Track x:Name="PART_Track" Orientation="Horizontal" IsDirectionReversed="False"
+    Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+    Value="{TemplateBinding Value}" ViewportSize="{TemplateBinding ViewportSize}">
+    <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPageButton}" Command="{x:Static ScrollBar.PageLeftCommand}"/></Track.DecreaseRepeatButton>
+    <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb>
+    <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPageButton}" Command="{x:Static ScrollBar.PageRightCommand}"/></Track.IncreaseRepeatButton>
+   </Track>
+  </Grid>
+ </ControlTemplate>
  <Style TargetType="{x:Type ScrollBar}">
   <Setter Property="Width" Value="12"/>
   <Setter Property="MinWidth" Value="0"/>
@@ -34,39 +56,14 @@
   <Setter Property="Background" Value="Transparent"/>
   <Setter Property="Focusable" Value="False"/>
   <Setter Property="IsTabStop" Value="False"/>
-  <Setter Property="Template">
-   <Setter.Value>
-    <ControlTemplate TargetType="ScrollBar">
-     <Grid Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
-      <Track x:Name="PART_Track" IsDirectionReversed="True"
-       Orientation="{TemplateBinding Orientation}" Minimum="{TemplateBinding Minimum}"
-       Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}"
-       ViewportSize="{TemplateBinding ViewportSize}">
-       <Track.DecreaseRepeatButton>
-        <RepeatButton Style="{StaticResource ScrollPageButton}" Command="{x:Static ScrollBar.PageUpCommand}"/>
-       </Track.DecreaseRepeatButton>
-       <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb>
-       <Track.IncreaseRepeatButton>
-        <RepeatButton Style="{StaticResource ScrollPageButton}" Command="{x:Static ScrollBar.PageDownCommand}"/>
-       </Track.IncreaseRepeatButton>
-      </Track>
-     </Grid>
-     <ControlTemplate.Triggers>
-      <Trigger Property="Orientation" Value="Horizontal">
-       <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
-       <Setter Property="Width" Value="Auto"/>
-       <Setter Property="Height" Value="12"/>
-       <Setter TargetName="PART_Track" Property="DecreaseRepeatButton">
-        <Setter.Value><RepeatButton Style="{StaticResource ScrollPageButton}" Command="{x:Static ScrollBar.PageLeftCommand}"/></Setter.Value>
-       </Setter>
-       <Setter TargetName="PART_Track" Property="IncreaseRepeatButton">
-        <Setter.Value><RepeatButton Style="{StaticResource ScrollPageButton}" Command="{x:Static ScrollBar.PageRightCommand}"/></Setter.Value>
-       </Setter>
-      </Trigger>
-      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.35"/></Trigger>
-     </ControlTemplate.Triggers>
-    </ControlTemplate>
-   </Setter.Value>
-  </Setter>
+  <Setter Property="Template" Value="{StaticResource VerticalScrollTemplate}"/>
+  <Style.Triggers>
+   <Trigger Property="Orientation" Value="Horizontal">
+    <Setter Property="Width" Value="Auto"/>
+    <Setter Property="Height" Value="12"/>
+    <Setter Property="Template" Value="{StaticResource HorizontalScrollTemplate}"/>
+   </Trigger>
+   <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.35"/></Trigger>
+  </Style.Triggers>
  </Style>
 </ResourceDictionary>
