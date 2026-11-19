@@ -33,7 +33,7 @@ public partial class CheckoutView
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
               <Border x:Name="Surface" CornerRadius="9" Background="{TemplateBinding Background}"
-                      BorderBrush="#D5DAE1" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                      BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
               </Border>
               <ControlTemplate.Triggers>
@@ -52,6 +52,19 @@ public partial class CheckoutView
     private readonly TextBox search = new();
     private readonly TextBox cashValue = new() { Text = "3,000.00" };
     private Button? customerButton;
+    private Button? completeButton;
+    private readonly ScrollViewer productScroll = new()
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        CanContentScroll = false
+    };
+    private readonly ScrollViewer cartScroll = new()
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        CanContentScroll = false
+    };
     private readonly TextBlock receiptLabel = Label("", 14);
     private readonly TextBlock changeLabel = Label("", 22, true, Green);
     private readonly StackPanel cartRows = new();
@@ -81,7 +94,7 @@ public partial class CheckoutView
     {
         var root = new DockPanel();
         Content = root;
-        var heading = new DockPanel { Margin = new Thickness(3, 1, 0, 16), MinHeight = 66 };
+        var heading = new DockPanel { Margin = new Thickness(3, 1, 0, 10), MinHeight = 60 };
         var headerBand = new Border
         {
             Child = heading, BorderBrush = Hairline, BorderThickness = new Thickness(0, 0, 0, 1),
@@ -103,6 +116,7 @@ public partial class CheckoutView
         heading.Children.Add(heroIcon);
         var title = new StackPanel();
         title.Children.Add(Label("New Sale", 28, true));
+        receiptLabel.TextWrapping = TextWrapping.Wrap;
         title.Children.Add(receiptLabel);
         heading.Children.Add(title);
 
@@ -111,20 +125,19 @@ public partial class CheckoutView
         root.Children.Add(paymentPanel);
 
         var main = Columns(1, 1.04);
-        root.Children.Add(new ScrollViewer
-        {
-            Content = main, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-        });
+        root.Children.Add(main);
         var catalog = BuildCatalog();
         catalog.Margin = new Thickness(0, 0, 13, 0);
         main.Children.Add(catalog);
 
-        var cartPane = new StackPanel { Margin = new Thickness(3, 0, 0, 0) };
+        var cartPane = new Grid { Margin = new Thickness(3, 0, 0, 0) };
+        cartPane.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 100 });
+        cartPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        cartPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetColumn(cartPane, 1);
         main.Children.Add(cartPane);
-        var cartBox = new DockPanel { Height = 282 };
-        var header = Columns(.34, 1.65, 1.18, 1.1, 1.2, .36);
+        var cartBox = new DockPanel();
+        var header = CartColumns();
         header.Background = Paint("#F1F3F6");
         var labels = new[] { "#", "Item", "Price", "Qty", "Total" };
         for (var i = 0; i < labels.Length; i++)
@@ -136,7 +149,16 @@ public partial class CheckoutView
         }
         DockPanel.SetDock(header, Dock.Top);
         cartBox.Children.Add(header);
-        cartBox.Children.Add(new ScrollViewer { Content = cartRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        cartScroll.Content = cartRows;
+        cartScroll.ScrollChanged += (_, _) =>
+        {
+            cartScroll.ApplyTemplate();
+            var scrollbar = cartScroll.Template.FindName("PART_VerticalScrollBar", cartScroll) as FrameworkElement;
+            var gutter = cartScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible
+                ? scrollbar?.ActualWidth ?? 12 : 0;
+            header.Margin = new Thickness(0, 0, gutter, 0);
+        };
+        cartBox.Children.Add(cartScroll);
         cartPane.Children.Add(Frame(cartBox));
 
         var rowActions = new WrapPanel { Margin = new Thickness(0, 8, 0, 2) };
@@ -150,201 +172,13 @@ public partial class CheckoutView
             else
                 Ui.Notice("Select a cart row first.");
         }, TrashIcon));
+        Grid.SetRow(rowActions, 1);
         cartPane.Children.Add(rowActions);
 
         var summary = Frame(totals);
         summary.Padding = new Thickness(8);
+        Grid.SetRow(summary, 2);
         cartPane.Children.Add(summary);
-    }
-
-    private StackPanel BuildCatalog()
-    {
-        var panel = new StackPanel();
-        var searchRow = new DockPanel { Margin = new Thickness(10, 0, 8, 0) };
-        var icon = Icon(DashboardIcons.Search, 22, Green);
-        icon.Margin = new Thickness(0, 0, 9, 0);
-        searchRow.Children.Add(icon);
-        var scanButton = CreateButton("", Scan, ScanIcon);
-        scanButton.Margin = new Thickness(0);
-        scanButton.Padding = new Thickness(7);
-        AutomationProperties.SetName(scanButton, "Scan barcode");
-        DockPanel.SetDock(scanButton, Dock.Right);
-        searchRow.Children.Add(scanButton);
-        Field(search, "Scan barcode or search product");
-        search.Background = Brushes.Transparent;
-        search.BorderThickness = new Thickness(0);
-        search.TextChanged += (_, _) => RefreshProducts();
-        search.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter)
-            {
-                Scan();
-                e.Handled = true;
-            }
-        };
-        var searchField = new Grid();
-        searchField.Children.Add(search);
-        var placeholder = Label("Scan barcode or search product...", 14, color: Paint("#515963"));
-        placeholder.Margin = new Thickness(8, 0, 0, 0);
-        placeholder.IsHitTestVisible = false;
-        search.TextChanged += (_, _) => placeholder.Visibility = search.Text.Length == 0
-            ? Visibility.Visible : Visibility.Collapsed;
-        searchField.Children.Add(placeholder);
-        searchRow.Children.Add(searchField);
-        var searchBox = Frame(searchRow);
-        searchBox.Height = 49;
-        panel.Children.Add(searchBox);
-
-        var categories = Columns(1, 1, 1, 1, 1, .28);
-        categories.Margin = new Thickness(0, 13, 0, 12);
-        var categoryIndex = 0;
-        foreach (var (name, glyph) in new[]
-                 {
-                     ("All Items", SquareIcon), ("Grocery", DashboardIcons.Cart), ("Beverages", BottleIcon),
-                     ("Snacks", SnackIcon), ("Dairy", DairyIcon)
-                 })
-        {
-            var button = CreateButton(name, () =>
-            {
-                category = name;
-                SyncCategory();
-                RefreshProducts();
-            }, glyph, vertical: true);
-            categoryButtons.Add(name, button);
-            button.MinHeight = 63;
-            button.Padding = new Thickness(3, 5, 3, 5);
-            Place(categories, button, categoryIndex++, new Thickness(0, 0, 7, 0));
-        }
-        var nextCategory = CreateButton("", () =>
-        {
-            var names = categoryButtons.Keys.ToArray();
-            category = names[(Array.IndexOf(names, category) + 1) % names.Length];
-            SyncCategory();
-            RefreshProducts();
-        }, "M 8,3 L 17,12 L 8,21");
-        nextCategory.Padding = new Thickness(0);
-        AutomationProperties.SetName(nextCategory, "Next product category");
-        Place(categories, nextCategory, 5, new Thickness(0));
-        panel.Children.Add(categories);
-        panel.Children.Add(products);
-        SyncCategory();
-        RefreshProducts();
-        return panel;
-    }
-
-    private Border BuildPayment()
-    {
-        var bar = Columns(1.6, .68, .69, 1.25);
-        var methods = new StackPanel();
-        methods.Children.Add(Label("Payment Method", 13, true));
-        var choices = Columns(1, 1, 1);
-        var paymentIndex = 0;
-        var data = new[] { ("Cash", "F7", DashboardIcons.Cash), ("Card", "F8", CardIcon), ("Other", "F9", DotsIcon) };
-        foreach (var (method, key, glyph) in data)
-        {
-            var button = CreateButton($"{method} ({key})", () => SelectPayment(method), glyph);
-            payButtons.Add(method, button);
-            button.Height = 43;
-            button.Padding = new Thickness(4, 5, 4, 5);
-            Place(choices, button, paymentIndex++, new Thickness(0, 6, 7, 0));
-        }
-        methods.Children.Add(choices);
-        Place(bar, methods, 0, new Thickness(0, 0, 6, 0));
-
-        var cash = new StackPanel();
-        cash.Children.Add(Label("Cash Received", 13, true));
-        Field(cashValue, "Cash received in LKR");
-        cashValue.Height = 43;
-        cashValue.FontSize = 18;
-        cashValue.Margin = new Thickness(0, 6, 0, 0);
-        cashValue.VerticalContentAlignment = VerticalAlignment.Center;
-        cashValue.TextAlignment = TextAlignment.Right;
-        cashValue.FontWeight = FontWeights.Bold;
-        cashValue.TextChanged += (_, _) => RefreshChange();
-        cash.Children.Add(cashValue);
-        Place(bar, cash, 1, new Thickness(0, 0, 10, 0));
-
-        var change = new StackPanel();
-        change.Children.Add(Label("Change", 13, true, Green));
-        change.Children.Add(changeLabel);
-        var changeBox = Frame(change);
-        changeBox.Background = Selected;
-        changeBox.BorderThickness = new Thickness(0);
-        changeBox.Padding = new Thickness(12, 7, 12, 7);
-        Place(bar, changeBox, 2, new Thickness(0, 0, 12, 0));
-
-        var complete = CreateButton("Complete Sale (F10)", Complete, TickIcon);
-        SetActive(complete, true);
-        complete.Background = new LinearGradientBrush(
-            Color.FromRgb(40, 126, 9), Color.FromRgb(20, 86, 0), 35);
-        complete.MinHeight = 68;
-        complete.FontSize = 19;
-        complete.FontWeight = FontWeights.Bold;
-        Place(bar, complete, 3, new Thickness(0));
-        SelectPayment("Cash");
-        var frame = Frame(bar);
-        frame.BorderThickness = new Thickness(0, 1, 0, 0);
-        frame.CornerRadius = new CornerRadius(0);
-        frame.Padding = new Thickness(8, 17, 0, 15);
-        frame.Margin = new Thickness(0, 11, 0, 0);
-        return frame;
-    }
-
-    private void RefreshProducts()
-    {
-        products.Children.Clear();
-        var query = search.Text.Trim();
-        var matches = Catalog().Where(product =>
-            (category == "All Items" || product.Category == category) &&
-            (product.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             product.Barcode.Contains(query, StringComparison.OrdinalIgnoreCase)));
-        if (query.Length == 0 && category == "All Items")
-            matches = matches.Take(Tiles.Length);
-
-        foreach (var product in matches)
-        {
-            var tile = Tiles.FirstOrDefault(entry => entry.Product == product);
-            var content = new StackPanel();
-            if (tile is not null)
-            {
-                var crop = tile.Photo;
-                content.Children.Add(new Border
-                {
-                    Height = 84,
-                    Background = new ImageBrush(reference)
-                    {
-                        ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
-                        Viewbox = new Rect(crop.X / 1585, crop.Y / 992, crop.Width / 1585, crop.Height / 992),
-                        Stretch = Stretch.Uniform
-                    }
-                });
-            }
-            else
-            {
-                content.Children.Add(new Border { Height = 84, Child = Icon(DashboardIcons.Box, 27, Green) });
-            }
-
-            var name = product.Name;
-            if (tile is not null && name.EndsWith(tile.Pack, StringComparison.Ordinal))
-                name = name[..^tile.Pack.Length].TrimEnd();
-            content.Children.Add(Label(name, 13, true));
-            if (tile is not null)
-                content.Children.Add(Label(tile.Pack, 12));
-            var price = Label(Money(product.Price), 14, true, Green);
-            price.Margin = new Thickness(0, 7, 0, 0);
-            content.Children.Add(price);
-
-            var button = CreateButton("", () => AddProduct(product));
-            button.Content = content;
-            button.Padding = new Thickness(8, 5, 8, 9);
-            button.MinHeight = 168;
-            button.Margin = new Thickness(1, 0, 9, 11);
-            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            AutomationProperties.SetName(button, $"Add {product.Name}");
-            products.Children.Add(button);
-        }
-        if (products.Children.Count == 0)
-            products.Children.Add(Label("No matching products", 13));
     }
 
     private void Refresh()
@@ -360,7 +194,8 @@ public partial class CheckoutView
         {
             var line = groups[index];
             var product = line.First().Product;
-            var row = Columns(.34, 1.65, 1.18, 1.1, 1.2, .36);
+            var row = CartColumns();
+            row.MinHeight = 46;
             row.Background = line.Key == selection ? Selected : Brushes.White;
             row.MouseLeftButtonUp += (_, e) =>
             {
@@ -371,7 +206,9 @@ public partial class CheckoutView
             };
             var spacing = new Thickness(8, 9, 2, 9);
             Place(row, Label((index + 1).ToString(), 13), 0, spacing);
-            Place(row, Label(product.Name, 13), 1, spacing);
+            var productName = Label(product.Name, 13);
+            productName.TextWrapping = TextWrapping.Wrap;
+            Place(row, productName, 1, spacing);
             var price = Label(Money(product.Price), 13);
             price.TextAlignment = TextAlignment.Right;
             Place(row, price, 2, new Thickness(2, 9, 8, 9));
@@ -383,7 +220,14 @@ public partial class CheckoutView
                 step.Background = Brushes.Transparent;
                 step.Padding = new Thickness(2);
                 step.BorderThickness = new Thickness(0);
+                step.MinWidth = 28;
+                step.Height = 30;
+                step.Margin = new Thickness(0);
             }
+            fewer.IsEnabled = line.Count() > 1;
+            more.IsEnabled = line.Count() < 999;
+            AutomationProperties.SetName(fewer, $"Decrease {product.Name} quantity");
+            AutomationProperties.SetName(more, $"Increase {product.Name} quantity");
             Place(quantity, fewer, 0, new Thickness(0));
             var count = Label(line.Count().ToString(), 13);
             count.TextAlignment = TextAlignment.Center;
@@ -394,7 +238,7 @@ public partial class CheckoutView
             Place(quantity, more, 2, new Thickness(0));
             var stepper = Frame(quantity);
             stepper.CornerRadius = new CornerRadius(6);
-            stepper.MaxWidth = 88;
+            stepper.MaxWidth = 104;
             stepper.VerticalAlignment = VerticalAlignment.Center;
             Place(row, stepper, 3, new Thickness(0, 3, 0, 3));
             var lineAmount = Label(Money(LineTotal(line)), 13, true);
@@ -417,7 +261,7 @@ public partial class CheckoutView
 
         var subtotal = cart.Sum(line => line.Product.Price);
         totals.Children.Clear();
-        AddTotal("Items", groups.Length.ToString());
+        AddTotal("Items", $"{groups.Length} {(groups.Length == 1 ? "product" : "products")} · {cart.Count} {(cart.Count == 1 ? "unit" : "units")}");
         AddTotal("Subtotal", Money(subtotal));
         AddTotal("Discount", Money(subtotal - Total()));
         AddTotal("Total", Money(Total()), true);
@@ -438,6 +282,7 @@ public partial class CheckoutView
     {
         var row = new DockPanel();
         var right = Label(value, highlighted ? 24 : 15, highlighted, highlighted || label == "Discount" ? Green : null);
+        right.TextAlignment = TextAlignment.Right;
         DockPanel.SetDock(right, Dock.Right);
         row.Children.Add(right);
         row.Children.Add(Label(label, highlighted ? 22 : 15, highlighted));
@@ -515,6 +360,15 @@ public partial class CheckoutView
         return null;
     }
 
+    private static Grid CartColumns()
+    {
+        var grid = Columns(.34, 1.65, 1.18, 1.1, 1.2, .36);
+        double[] minimums = [22, 95, 90, 88, 100, 28];
+        for (var index = 0; index < minimums.Length; index++)
+            grid.ColumnDefinitions[index].MinWidth = minimums[index];
+        return grid;
+    }
+
     private static Grid Columns(params double[] widths)
     {
         var grid = new Grid();
@@ -532,7 +386,7 @@ public partial class CheckoutView
 
     private static Button CreateButton(string title, Action action, string? glyph = null, bool vertical = false)
     {
-        var button = new Button { BorderThickness = new Thickness(1), Padding = new Thickness(9, 6, 9, 6), Margin = new Thickness(0, 3, 6, 4), FontSize = 13 };
+        var button = new Button { BorderBrush = Paint("#D5DAE1"), BorderThickness = new Thickness(1), Padding = new Thickness(9, 6, 9, 6), Margin = new Thickness(0, 3, 6, 4), FontSize = 13 };
         button.Template = CheckoutButtonTemplate.Value;
         SetActive(button, false);
         var stack = new StackPanel { Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal };

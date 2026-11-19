@@ -1,0 +1,82 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using Xpos.UI.Controls;
+using Xpos.UI.Models;
+
+namespace Xpos.UI.Views;
+
+public partial class CheckoutView
+{
+    private ProductsView? inventorySource;
+    private bool inventoryTracking;
+    private bool inventorySettingsAvailable = true;
+
+    private void RefreshInventoryContext()
+    {
+        var window = Window.GetWindow(this);
+        if (window?.FindName("Navigation") is ItemsControl navigation)
+            inventorySource = navigation.Items.OfType<NavigationPage>()
+                .Select(page => page.View).OfType<ProductsView>().FirstOrDefault();
+
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CompylX", "XPOS", "settings.json");
+        try
+        {
+            inventoryTracking = false;
+            if (File.Exists(path))
+            {
+                using var settings = JsonDocument.Parse(File.ReadAllText(path));
+                inventoryTracking = settings.RootElement.TryGetProperty("Stock", out var stock) &&
+                    stock.ValueKind == JsonValueKind.True;
+            }
+            inventorySettingsAvailable = true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            inventorySettingsAvailable = false;
+        }
+    }
+
+    private IReadOnlyList<CheckoutInventoryItem> InventoryItems() => inventorySource?.CheckoutInventory ?? [];
+
+    private CheckoutInventoryItem? InventoryFor(Product product) => InventoryItems()
+        .FirstOrDefault(item => item.Barcode == product.Barcode) ?? InventoryItems()
+        .FirstOrDefault(item => string.Equals(item.Name, product.Name, StringComparison.OrdinalIgnoreCase));
+
+    private IEnumerable<Product> BaseCatalog() => Tiles.Select(tile => tile.Product)
+        .Concat(Samples.Products).DistinctBy(product => product.Barcode);
+
+    private Product CanonicalProduct(CheckoutInventoryItem item) => BaseCatalog()
+        .FirstOrDefault(product => product.Barcode == item.Barcode) ?? BaseCatalog()
+        .FirstOrDefault(product => string.Equals(product.Name, item.Name, StringComparison.OrdinalIgnoreCase)) ??
+        new Product(item.Barcode, item.Name, item.Category, item.Price);
+
+    private bool CanSetProductQuantity(Product product, int quantity)
+    {
+        if (!inventorySettingsAvailable || (inventoryTracking && inventorySource == null))
+        {
+            Ui.Notice("Inventory settings or product data could not be loaded. Reopen Checkout and try again.");
+            return false;
+        }
+        if (quantity is < 1 or > 999)
+        {
+            Ui.Notice("Quantity must be between 1 and 999.");
+            return false;
+        }
+        if (!inventoryTracking || InventoryFor(product) is not CheckoutInventoryItem stock)
+            return true;
+        if (!stock.Active)
+        {
+            Ui.Notice("This product is unavailable.");
+            return false;
+        }
+        if (quantity > stock.Stock)
+        {
+            Ui.Notice(stock.Stock <= 0 ? "Out of Stock" : $"Only {stock.Stock} units are available.");
+            return false;
+        }
+        return true;
+    }
+}

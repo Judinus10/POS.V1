@@ -1,0 +1,12 @@
+namespace Xpos.UI.Views;
+
+internal sealed record CheckoutInventoryItem(
+    string Barcode, string Name, string Category, string Unit, decimal Price, int Stock, bool Active);
+
+public partial class ProductsView
+{
+    // Expose the current catalog without changing its stock or pricing data.
+    internal IReadOnlyList<CheckoutInventoryItem> CheckoutInventory => entries.Select(entry =>
+        new CheckoutInventoryItem(entry.Barcode, entry.Name, entry.Category, entry.Unit,
+            entry.Price, entry.Stock, entry.Active)).ToArray();
+}

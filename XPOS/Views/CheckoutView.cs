@@ -42,6 +42,8 @@ public partial class CheckoutView : UserControl
     private readonly CustomerStore customers;
     private Guid? customerId;
     private bool sampleCart;
+    private bool completingSale;
+    private bool processingScan;
     private string category = "All Items";
     private string payment = "Cash";
     private int? selection;
@@ -73,45 +75,94 @@ public partial class CheckoutView : UserControl
         }
 
         BuildLayout();
-        Loaded += (_, _) => search.Focus();
+        Loaded += (_, _) =>
+        {
+            RefreshInventoryContext();
+            RefreshProducts();
+            search.Focus();
+        };
         PreviewKeyDown += OnShortcut;
         Refresh();
     }
 
     private void AddUnits(Product product, int count)
     {
-        var line = cart.FirstOrDefault(item => item.Product == product);
+        var line = cart.FirstOrDefault(item => item.Product.Barcode == product.Barcode);
+        product = line?.Product ?? product;
         var id = line?.Id ?? ++nextLine;
         for (var index = 0; index < count; index++)
             cart.Add(new(id, product));
     }
 
-    private void AddProduct(Product product)
+    private bool AddProduct(Product product)
     {
+        var currentQuantity = cart.Count(item => item.Product.Barcode == product.Barcode);
+        if (!CanSetProductQuantity(product, currentQuantity + 1))
+            return false;
         sampleCart = false;
         AddUnits(product, 1);
         selection = cart[^1].Id;
         Refresh();
+        selectedProductBarcode = product.Barcode;
+        RefreshProductSelection();
+        search.Focus();
+        search.CaretIndex = search.Text.Length;
+        return true;
     }
 
-    private IEnumerable<Product> Catalog() => Tiles.Select(tile => tile.Product)
-        .Concat(Samples.Products)
-        .DistinctBy(item => item.Barcode);
+    private IEnumerable<Product> Catalog() => BaseCatalog()
+        .Concat(InventoryItems().Where(item => item.Active).Select(CanonicalProduct))
+        .DistinctBy(product => product.Barcode);
+
+    private void FocusBarcodeInput()
+    {
+        search.Focus();
+        search.SelectAll();
+    }
 
     private void Scan()
     {
-        var item = Catalog().FirstOrDefault(product => product.Barcode == search.Text.Trim());
-        if (item is null)
+        var barcode = search.Text.Trim();
+        if (processingScan || barcode.Length == 0)
             return;
-        AddProduct(item);
-        search.Clear();
+        processingScan = true;
+        try
+        {
+            RefreshInventoryContext();
+            var registered = InventoryItems().FirstOrDefault(product => product.Barcode == barcode);
+            if (registered is { Active: false })
+            {
+                Ui.Notice("This product is unavailable.");
+                return;
+            }
+            var item = registered != null ? CanonicalProduct(registered) :
+                BaseCatalog().FirstOrDefault(product => product.Barcode == barcode);
+            if (item == null)
+            {
+                Ui.Notice("Product not found");
+                return;
+            }
+            if (AddProduct(item))
+                search.Clear();
+        }
+        finally
+        {
+            processingScan = false;
+            FocusBarcodeInput();
+        }
     }
 
     private void SelectQuantity(int id, int count)
     {
         sampleCart = false;
-        var line = cart.First(item => item.Id == id);
+        if (count is < 0 or > 999)
+            return;
+        var line = cart.FirstOrDefault(item => item.Id == id);
+        if (line is null)
+            return;
         var existing = cart.Count(item => item.Id == id);
+        if (count > existing && !CanSetProductQuantity(line.Product, count))
+            return;
         if (count > existing)
             AddUnits(line.Product, count - existing);
         else if (count == 0)
@@ -214,36 +265,50 @@ public partial class CheckoutView : UserControl
 
     private void Complete()
     {
-        if (cart.Count == 0)
-        {
-            Ui.Notice("Add an item before completing the sale.");
+        if (completingSale)
             return;
-        }
-        if (payment == "Cash" && (!decimal.TryParse(cashValue.Text, out var amount) || amount < Total()))
-        {
-            Ui.Notice("Enter enough cash to cover the total.");
-            cashValue.Focus();
-            return;
-        }
-
-        if (MessageBox.Show(Window.GetWindow(this),
-                $"Confirm {payment.ToLowerInvariant()} sale for {Money(Total())}.",
-                "Complete Sale", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
-            return;
+        completingSale = true;
+        if (completeButton != null)
+            completeButton.IsEnabled = false;
         try
         {
-            var items = string.Join(", ", cart.GroupBy(item => item.Id)
-                .Select(line => $"{line.Count()} × {line.First().Product.Name}"));
-            customers.CompleteSale(customerId, Total(), items, cart.Count);
+            if (cart.Count == 0)
+            {
+                Ui.Notice("Add an item before completing the sale.");
+                return;
+            }
+            if (payment == "Cash" && (!decimal.TryParse(cashValue.Text, out var amount) || amount < Total()))
+            {
+                Ui.Notice("Enter enough cash to cover the total.");
+                cashValue.Focus();
+                return;
+            }
+
+            if (MessageBox.Show(Window.GetWindow(this),
+                    $"Confirm {payment.ToLowerInvariant()} sale for {Money(Total())}.",
+                    "Complete Sale", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
+                return;
+            try
+            {
+                var items = string.Join(", ", cart.GroupBy(item => item.Id)
+                    .Select(line => $"{line.Count()} × {line.First().Product.Name}"));
+                customers.CompleteSale(customerId, Total(), items, cart.Count);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
+            {
+                Ui.Notice($"Could not complete the sale. {error.Message}");
+                return;
+            }
+            Clear();
+            cashValue.Clear();
+            search.Focus();
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
+        finally
         {
-            Ui.Notice($"Could not complete the sale. {error.Message}");
-            return;
+            completingSale = false;
+            if (completeButton != null)
+                completeButton.IsEnabled = true;
         }
-        Clear();
-        cashValue.Clear();
-        search.Focus();
     }
 
     private void EditQuantity()
