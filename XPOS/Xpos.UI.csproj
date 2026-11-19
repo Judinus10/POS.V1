@@ -12,4 +12,7 @@
     <Resource Include="Assets/CheckoutReference.png" />
     <Resource Include="Assets/ProductsReference.png" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+  </ItemGroup>
 </Project>

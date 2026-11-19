@@ -20,6 +20,7 @@ public partial class CheckoutView
             inventorySource = navigation.Items.OfType<NavigationPage>()
                 .Select(page => page.View).OfType<ProductsView>().FirstOrDefault();
 
+        PopulateCategories();
         var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "CompylX", "XPOS", "settings.json");
         try
@@ -42,16 +43,24 @@ public partial class CheckoutView
     private IReadOnlyList<CheckoutInventoryItem> InventoryItems() => inventorySource?.CheckoutInventory ?? [];
 
     private CheckoutInventoryItem? InventoryFor(Product product) => InventoryItems()
-        .FirstOrDefault(item => item.Barcode == product.Barcode) ?? InventoryItems()
+        .FirstOrDefault(item => CheckoutKey(item) == product.Barcode) ?? InventoryItems()
+        .FirstOrDefault(item => item.Barcode.Length > 0 && item.Barcode == product.Barcode) ?? InventoryItems()
         .FirstOrDefault(item => string.Equals(item.Name, product.Name, StringComparison.OrdinalIgnoreCase));
 
-    private IEnumerable<Product> BaseCatalog() => Tiles.Select(tile => tile.Product)
-        .Concat(Samples.Products).DistinctBy(product => product.Barcode);
+    private static string CheckoutKey(CheckoutInventoryItem item) =>
+        item.CheckoutBarcode ?? "product-" + item.Id.ToString("N");
 
-    private Product CanonicalProduct(CheckoutInventoryItem item) => BaseCatalog()
-        .FirstOrDefault(product => product.Barcode == item.Barcode) ?? BaseCatalog()
-        .FirstOrDefault(product => string.Equals(product.Name, item.Name, StringComparison.OrdinalIgnoreCase)) ??
-        new Product(item.Barcode, item.Name, item.Category, item.Price);
+    private IEnumerable<Product> BaseCatalog()
+    {
+        var current = InventoryItems();
+        var managedKeys = current.Select(CheckoutKey).ToHashSet(StringComparer.Ordinal);
+        return current.Select(CanonicalProduct).Concat(Tiles.Select(tile => tile.Product)
+            .Concat(Samples.Products).Where(product => !managedKeys.Contains(product.Barcode)))
+            .DistinctBy(product => product.Barcode);
+    }
+
+    private Product CanonicalProduct(CheckoutInventoryItem item) =>
+        new(CheckoutKey(item), item.Name, item.Category, item.Price);
 
     private bool CanSetProductQuantity(Product product, int quantity)
     {
@@ -65,13 +74,13 @@ public partial class CheckoutView
             Ui.Notice("Quantity must be between 1 and 999.");
             return false;
         }
-        if (!inventoryTracking || InventoryFor(product) is not CheckoutInventoryItem stock)
-            return true;
-        if (!stock.Active)
+        var stock = InventoryFor(product);
+        if (stock is { Active: false })
         {
             Ui.Notice("This product is unavailable.");
             return false;
         }
+        if (!inventoryTracking || stock == null) return true;
         if (quantity > stock.Stock)
         {
             Ui.Notice(stock.Stock <= 0 ? "Out of Stock" : $"Only {stock.Stock} units are available.");

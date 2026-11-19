@@ -65,29 +65,14 @@ public partial class CheckoutView
 
         var categories = Columns(1, 1, 1, 1, 1, .28);
         categories.Margin = new Thickness(0, 13, 0, 12);
-        var categoryIndex = 0;
-        foreach (var (name, glyph) in new[]
-                 {
-                     ("All Items", SquareIcon), ("Grocery", DashboardIcons.Cart), ("Beverages", BottleIcon),
-                     ("Snacks", SnackIcon), ("Dairy", DairyIcon)
-                 })
-        {
-            var button = CreateButton(name, () =>
-            {
-                category = name;
-                SyncCategory();
-                RefreshProducts();
-            }, glyph, vertical: true);
-            categoryButtons.Add(name, button);
-            button.Height = 63;
-            button.MinHeight = 63;
-            button.Padding = new Thickness(3, 5, 3, 5);
-            Place(categories, button, categoryIndex++, new Thickness(0, 0, 7, 0));
-        }
+        categoryPanel = categories;
+        PopulateCategories();
         var nextCategory = CreateButton("", () =>
         {
-            var names = categoryButtons.Keys.ToArray();
-            category = names[(Array.IndexOf(names, category) + 1) % names.Length];
+            var names = AvailableCategoryNames();
+            var current = Array.FindIndex(names, name => string.Equals(name, category, StringComparison.OrdinalIgnoreCase));
+            category = names[(current + 1) % names.Length];
+            PopulateCategories();
             SyncCategory();
             RefreshProducts();
         }, "M 8,3 L 17,12 L 8,21");
@@ -104,12 +89,53 @@ public partial class CheckoutView
         return panel;
     }
 
+    private Grid? categoryPanel;
+
+    private string[] AvailableCategoryNames() => new[] { "All Items" }
+        .Concat(Catalog().Where(product => InventoryFor(product)?.Active != false).Select(ProductCategory))
+        .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    private string ProductCategory(Xpos.UI.Models.Product product) => InventoryFor(product)?.Category ?? product.Category;
+
+    private void PopulateCategories()
+    {
+        if (categoryPanel == null) return;
+        for (var index = 0; index < 5; index++)
+        {
+            var child = categoryPanel.Children.OfType<FrameworkElement>()
+                .FirstOrDefault(item => Grid.GetColumn(item) == index);
+            if (child != null) categoryPanel.Children.Remove(child);
+        }
+        categoryButtons.Clear();
+        var names = AvailableCategoryNames();
+        if (!names.Contains(category, StringComparer.OrdinalIgnoreCase)) category = "All Items";
+        var selected = Array.FindIndex(names, name => string.Equals(name, category, StringComparison.OrdinalIgnoreCase));
+        var first = selected < 5 ? 0 : Math.Max(0, selected - 4);
+        for (var index = first; index < Math.Min(first + 5, names.Length); index++)
+        {
+            var name = names[index];
+            var glyph = name switch
+            {
+                "All Items" => SquareIcon, "Grocery" or "Groceries" => DashboardIcons.Cart,
+                "Beverages" => BottleIcon, "Snacks" or "Bakery" => SnackIcon, "Dairy" => DairyIcon,
+                _ => DashboardIcons.Box
+            };
+            var button = CreateButton(name, () => { category = name; SyncCategory(); RefreshProducts(); }, glyph, vertical: true);
+            button.Height = button.MinHeight = 63;
+            button.Padding = new Thickness(3, 5, 3, 5);
+            categoryButtons[name] = button;
+            Place(categoryPanel, button, index - first, new Thickness(0, 0, 7, 0));
+        }
+        SyncCategory();
+    }
+
     private void RefreshProducts()
     {
         products.Children.Clear();
         var query = search.Text.Trim();
         var matches = Catalog().Where(product =>
-            (category == "All Items" || product.Category == category) &&
+            (category == "All Items" || string.Equals(ProductCategory(product), category, StringComparison.OrdinalIgnoreCase)) &&
+            InventoryFor(product)?.Active != false &&
             (product.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              product.Barcode.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              InventoryFor(product)?.Barcode.Contains(query, StringComparison.OrdinalIgnoreCase) == true));
@@ -117,6 +143,7 @@ public partial class CheckoutView
         foreach (var product in matches)
         {
             var tile = Tiles.FirstOrDefault(entry => entry.Product == product);
+            var inventory = InventoryFor(product);
             var content = new Grid();
             foreach (var height in new[] { 78d, 32, 18, 15, 25 })
                 content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(height) });
@@ -125,7 +152,10 @@ public partial class CheckoutView
                 Width = 100, Height = 78, HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(0)
             };
-            if (tile != null)
+            if (inventory != null)
+                photo.Child = inventory.Image == null ? Icon(DashboardIcons.Box, 27, Green) :
+                    new Image { Source = inventory.Image, Stretch = Stretch.Uniform };
+            else if (tile != null)
             {
                 var crop = tile.Photo;
                 var image = new Image
@@ -152,7 +182,6 @@ public partial class CheckoutView
             title.ToolTip = product.Name;
             Grid.SetRow(title, 1);
             content.Children.Add(title);
-            var inventory = InventoryFor(product);
             var pack = Label(tile?.Pack ?? inventory?.Unit ?? "", 12);
             Grid.SetRow(pack, 2);
             content.Children.Add(pack);

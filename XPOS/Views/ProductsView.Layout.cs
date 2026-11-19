@@ -148,7 +148,7 @@ public partial class ProductsView
         var check = new CheckBox
         {
             IsEnabled = entriesOnPage.Length > 0,
-            IsChecked = entriesOnPage.Length > 0 && entriesOnPage.All(entry => checkedRows.Contains(entry.Barcode)),
+            IsChecked = entriesOnPage.Length > 0 && entriesOnPage.All(entry => checkedRows.Contains(Key(entry))),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetName(check, "Select products on this page");
@@ -157,9 +157,9 @@ public partial class ProductsView
             foreach (var entry in entriesOnPage)
             {
                 if (check.IsChecked == true)
-                    checkedRows.Add(entry.Barcode);
+                    checkedRows.Add(Key(entry));
                 else
-                    checkedRows.Remove(entry.Barcode);
+                    checkedRows.Remove(Key(entry));
             }
             Refresh();
         };
@@ -179,39 +179,44 @@ public partial class ProductsView
     {
         var grid = GridOf(Widths);
         grid.MinHeight = 50;
-        grid.Background = entry.Barcode == selectedBarcode ? Paint("#F1FAE8") : Brushes.Transparent;
+        grid.Background = Key(entry) == selectedBarcode ? Paint("#F1FAE8") : Brushes.Transparent;
+        grid.MouseLeftButtonUp += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject node)
+            {
+                while (node is Visual)
+                {
+                    if (node is Button or CheckBox) return;
+                    node = VisualTreeHelper.GetParent(node);
+                }
+            }
+            selectedBarcode = Key(entry);
+            Refresh();
+        };
         var check = new CheckBox
         {
-            IsChecked = checkedRows.Contains(entry.Barcode), HorizontalAlignment = HorizontalAlignment.Center,
+            IsChecked = checkedRows.Contains(Key(entry)), HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetName(check, $"Select {entry.Name}");
         check.Click += (_, _) =>
         {
             if (check.IsChecked == true)
-                checkedRows.Add(entry.Barcode);
+                checkedRows.Add(Key(entry));
             else
-                checkedRows.Remove(entry.Barcode);
-            selectedBarcode = entry.Barcode;
+                checkedRows.Remove(Key(entry));
+            selectedBarcode = Key(entry);
             Refresh();
         };
         Place(grid, check, 0);
         Place(grid, Text(number.ToString(), 12, margin: new Thickness(4, 0, 0, 0)), 1);
         var product = new DockPanel();
         var photo = new Border { Width = 52, Height = 41, Margin = new Thickness(3, 0, 10, 0) };
-        if (entry.Photo > 0)
-        {
-            photo.Background = new ImageBrush(reference)
-            {
-                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
-                Viewbox = new Rect(347d / 1585, (407d + (entry.Photo - 1) * 59) / 992, 76d / 1585, 55d / 992),
-                Stretch = Stretch.Uniform
-            };
-        }
-        else
-            photo.Child = Icon(DashboardIcons.Box, 19, Green);
+        var image = ProductImage(entry);
+        photo.Child = image == null ? Icon(DashboardIcons.Box, 19, Green) :
+            new Image { Source = image, Stretch = Stretch.Uniform };
         product.Children.Add(photo);
-        product.Children.Add(Text(entry.Name, 13, entry.Barcode == selectedBarcode, entry.Barcode == selectedBarcode ? Green : null));
+        product.Children.Add(Text(entry.Name, 13, Key(entry) == selectedBarcode, Key(entry) == selectedBarcode ? Green : null));
         Place(grid, product, 2);
         Place(grid, Text(entry.Barcode, 12, margin: new Thickness(4, 0, 0, 0)), 3);
         Place(grid, Text(entry.Category, 12, margin: new Thickness(4, 0, 0, 0)), 4);
@@ -237,9 +242,18 @@ public partial class ProductsView
         actions.Children.Add(RowAction("Delete", TrashIcon, () => Remove(entry), Paint("#AD2325")));
         var more = RowAction("More actions", "M 12,4 V 5 M 12,11 V 12 M 12,18 V 19", () => { });
         var menu = new ContextMenu();
-        var toggle = new MenuItem { Header = entry.Active ? "Deactivate" : "Activate" };
-        toggle.Click += (_, _) => ToggleStatus(entry);
-        menu.Items.Add(toggle);
+        void MenuAction(string title, Action action)
+        {
+            var item = new MenuItem { Header = title };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        MenuAction("View Product Details", () => ShowProductDetails(entry));
+        menu.Items.Add(new MenuItem { Header = "Adjust Stock — Part 2", IsEnabled = false });
+        menu.Items.Add(new MenuItem { Header = "Stock History — Part 2", IsEnabled = false });
+        MenuAction("Duplicate Product", () => Edit(entry, duplicate: true));
+        menu.Items.Add(new Separator());
+        MenuAction(entry.Active ? "Deactivate" : "Activate", () => ToggleStatus(entry));
         more.ContextMenu = menu;
         more.Click += (_, _) =>
         {
