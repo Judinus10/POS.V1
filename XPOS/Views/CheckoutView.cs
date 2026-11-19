@@ -59,6 +59,12 @@ public partial class CheckoutView : UserControl
             held.Add(new(Guid.NewGuid(), DateTime.Today.AddHours(10).AddMinutes(28),
                 [Tiles[6].Product, Tiles[1].Product, Tiles[2].Product, new("PREVIEW-02", "Dhal", "Grocery", 425)]));
 
+            held.Add(new(Guid.NewGuid(), DateTime.Today.AddHours(10).AddMinutes(15),
+                [Tiles[0].Product, Tiles[1].Product, Tiles[2].Product, Tiles[3].Product, Tiles[4].Product,
+                 Tiles[5].Product, Tiles[6].Product, Tiles[7].Product]));
+            held.Add(new(Guid.NewGuid(), DateTime.Today.AddHours(9).AddMinutes(56),
+                [Tiles[1].Product, Tiles[2].Product, Tiles[3].Product]));
+
             AddUnits(Tiles[0].Product, 1);
             AddUnits(Tiles[6].Product, 2);
             AddUnits(Tiles[7].Product, 1);

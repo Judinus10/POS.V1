@@ -18,6 +18,7 @@ public partial class MainWindow : Window
 
     public MainWindow(PosPlan plan, bool isAdministrator)
     {
+        ModernScrollbars.Install();
         InitializeComponent();
 
         var customers = new CustomerStore();
