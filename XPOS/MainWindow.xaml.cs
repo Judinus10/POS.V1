@@ -58,7 +58,7 @@ public partial class MainWindow : Window
         if (messaging != null)
             pages.Insert(pages.Count - 1, new NavigationPage("Administration", DashboardIcons.Settings, messaging));
         Navigation.ItemsSource = pages;
-        Navigation.SelectedIndex = 0;
+        OpenPage("Checkout");
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.F2)
