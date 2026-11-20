@@ -8,15 +8,16 @@ public partial class CheckoutView
 {
     private SaleQuote pricedBill = new([], 0, [], 0, 0, 0, 0);
     private string? pricingError;
+    private readonly List<string> couponCodes = [];
     private void UpdatePromotions()
     {
         var inputs = cart.GroupBy(p => p.Id).Select(group =>
         {
             var item = group.First().Product; var managed = InventoryFor(item);
             return new PricingInput(group.Key, managed?.Id, item.Barcode, item.Name, item.Category,
-                group.Count(), item.Price, discounts.GetValueOrDefault(group.Key), discounts.GetValueOrDefault(group.Key) > 0);
+                group.Sum(l => l.Quantity), item.Price, discounts.GetValueOrDefault(group.Key), discounts.GetValueOrDefault(group.Key) > 0);
         }).ToArray();
-        try { pricedBill = PromotionStore.Quote(inputs, billDiscount); pricingError = null; }
+        try { pricedBill = PromotionStore.Quote(inputs, billDiscount, customerId, payment, couponCodes.ToArray()); pricingError = null; }
         catch (Exception error)
         {
             pricingError = error.Message;

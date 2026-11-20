@@ -29,6 +29,9 @@ internal static class LocalPosStore
     private static readonly string MutexName = "CompylX.XPOS." +
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(StorePath.ToUpperInvariant())));
 
+    internal static long Generation { get; private set; }
+    internal static string Stamp { get { var f = new FileInfo(StorePath); return f.Exists ? $"{f.LastWriteTimeUtc.Ticks}:{f.Length}:{Generation}" : $"missing:{Generation}"; } }
+    internal static T ReadDocument<T>(Func<PosDocument, T> read) => Locked(() => read(Load()));
     internal static T Read<T>(string section, Func<T> fallback) => Locked(() => Load().Get(section, fallback));
 
     internal static T Update<T>(Func<PosDocument, T> change) => Locked(() =>
@@ -46,6 +49,7 @@ internal static class LocalPosStore
                 stream.Flush(flushToDisk: true);
             }
             File.Move(temporary, StorePath, overwrite: true);
+            Generation++;
         }
         finally
         {

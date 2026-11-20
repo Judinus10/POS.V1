@@ -12,7 +12,7 @@ namespace Xpos.UI.Views;
 
 public sealed partial class SalesView : UserControl
 {
-    private record Line(string Name, int Quantity, decimal Price)
+    private record Line(string Name, decimal Quantity, decimal Price)
     {
         public decimal? SavedTotal { get; init; }
         public string? OfferText { get; init; }

@@ -131,7 +131,7 @@ public sealed partial class CustomerStore
             {
                 if (!current.Customers.Any(item => item.Id == id && item.Active)) throw new InvalidOperationException("Select an active customer.");
                 var earned = current.LoyaltyEnabled && current.SpendPerPoint > 0 ? total / current.SpendPerPoint : 0;
-                var points = checked((int)(current.RoundPointsToNearest ? decimal.Round(earned, 0, MidpointRounding.AwayFromZero) : decimal.Floor(earned)));
+                var points = checked((int)(current.RoundPointsToNearest ? decimal.Round(earned, 0, MidpointRounding.AwayFromZero) : decimal.Floor(earned)) + (current.LoyaltyEnabled ? pricing?.BonusPoints ?? 0 : 0));
                 var at = DateTime.Now;
                 var previousBalance = CustomerBalance(current, id);
                 if (previousBalance < 0) throw new InvalidOperationException("The stored customer points balance is invalid.");

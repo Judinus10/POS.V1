@@ -164,7 +164,7 @@ public partial class ProductsView
             if (unit.SelectedItem is not string chosenUnit || !unitNames.Contains(chosenUnit)) Error("unit", "Select a unit.");
             if (!decimal.TryParse(cost.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out var parsedCost) || parsedCost < 0) Error("cost", "Enter a non-negative cost price.");
             if (!decimal.TryParse(price.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out var parsedPrice) || parsedPrice < 0) Error("price", "Enter a non-negative selling price.");
-            if (!int.TryParse(stock.Text, out var parsedStock) || parsedStock < 0) Error("stock", "Enter a non-negative whole number.");
+            if (!decimal.TryParse(stock.Text, out var parsedStock) || parsedStock < 0 || parsedStock > 0 && !QuantityRules.Valid(parsedStock, unit.SelectedItem?.ToString() ?? "Piece")) Error("stock", "Enter a non-negative whole number.");
             if (!int.TryParse(minimum.Text, out var parsedMinimum) || parsedMinimum < 0) Error("minimum", "Enter a non-negative whole number.");
             var invalid = errors.FirstOrDefault(pair => pair.Value.Visibility == Visibility.Visible);
             if (invalid.Value != null) { controls[invalid.Key].BringIntoView(); controls[invalid.Key].Focus(); return false; }

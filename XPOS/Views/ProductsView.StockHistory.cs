@@ -9,8 +9,8 @@ namespace Xpos.UI.Views;
 
 public partial class ProductsView
 {
-    private record MovementRow(DateTimeOffset At, string Operation, int QuantityChange, int PreviousStock,
-        int NewStock, string Reason, string Operator, Brush Color);
+    private record MovementRow(DateTimeOffset At, string Operation, decimal QuantityChange, decimal PreviousStock,
+        decimal NewStock, string Reason, string Operator, Brush Color);
 
     private void ShowStockHistory(ProductRecord product)
     {
@@ -48,7 +48,7 @@ public partial class ProductsView
         }
         Column("Date & Time", nameof(MovementRow.At), 1.7, "{0:dd MMM yyyy, hh:mm tt}");
         Column("Operation", nameof(MovementRow.Operation), 1.25);
-        Column("Change", nameof(MovementRow.QuantityChange), .7, "{0:+0;-0;0}", true);
+        Column("Change", nameof(MovementRow.QuantityChange), .7, "{0:+0.###;-0.###;0}", true);
         Column("Previous", nameof(MovementRow.PreviousStock), .7);
         Column("New", nameof(MovementRow.NewStock), .7);
         Column("Reason / Reference", nameof(MovementRow.Reason), 2);

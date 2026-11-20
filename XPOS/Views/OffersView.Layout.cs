@@ -13,10 +13,10 @@ public sealed partial class OffersView
     private const string TagGlyph = "M 2,13 L 13,2 H 22 V 11 L 11,22 Z M 17,7 H 18";
     private const string CalendarGlyph = "M 3,5 H 21 V 22 H 3 Z M 3,10 H 21 M 8,2 V 7 M 16,2 V 7";
     private const string Pause = "M 22,12 A 10,10 0 1 1 2,12 A 10,10 0 1 1 22,12 M 9,7 V 17 M 15,7 V 17";
-    private static readonly double[] Widths = [.4, 2.1, 1.1, 1, 1.3, 1.8, .9, 1.1];
+    private static readonly double[] Widths = [.35, 1.6, .8, 1.4, 1.8, 1.5, .8, 1];
     private readonly TextBox search = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0), MinHeight = 0 };
     private readonly ComboBox status = Picker("All Status", "Active", "Scheduled", "Inactive", "Expired");
-    private readonly ComboBox types = Picker("All Types", "Percentage Discount", "Fixed Amount Discount");
+    private readonly ComboBox types = Picker(new object[] { "All Types" }.Concat(Enum.GetNames<OfferScope>()).ToArray());
     private readonly ComboBox periods = Picker("All Periods", "Today", "This Week", "This Month", "Upcoming", "Expired");
     private readonly ComboBox pageSize = Picker(5, 10, 20);
     private readonly Grid metrics = Columns(1, 1, 1, 1);
@@ -28,12 +28,13 @@ public sealed partial class OffersView
     {
         var root = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         void Top(UIElement item) { DockPanel.SetDock(item, Dock.Top); root.Children.Add(item); }
-        Top(Heading("Offers & Promotions", "Create and manage product offers and discounts", TagGlyph,
+        Top(Heading("Offers & Promotions", "Create and manage offers, bundles and discounts", TagGlyph,
             Action("Create Offer", () => EditOffer(null), Plus, true)));
+        showPreview.Checked += (_, _) => ResetPage(); showPreview.Unchecked += (_, _) => ResetPage(); Top(showPreview);
         metrics.Margin = new Thickness(0, 0, 0, 16); Top(metrics);
         var filters = Columns(2.4, 1, 1.1, 1); filters.Margin = new Thickness(0, 0, 0, 14);
         var input = new Grid(); input.Children.Add(search);
-        var hint = Text("Search product name, SKU or barcode...", 14, color: Muted); hint.IsHitTestVisible = false; input.Children.Add(hint);
+        var hint = Text("Search offer, product, SKU or barcode...", 14, color: Muted); hint.IsHitTestVisible = false; input.Children.Add(hint);
         search.TextChanged += (_, _) => { hint.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; ResetPage(); };
         Add(filters, Filter(input, Search), 0); Add(filters, Filter(status, TagGlyph), 1);
         Add(filters, Filter(types, Layers), 2); Add(filters, Filter(periods, CalendarGlyph, true), 3); Top(filters);
@@ -59,7 +60,7 @@ public sealed partial class OffersView
     {
         try
         {
-            catalog = PromotionStore.Read(); offers.Clear(); offers.AddRange(catalog.Offers); loadError = null;
+            catalog = PromotionStore.Read(); offers.Clear(); offers.AddRange(catalog.Offers); if (showPreview.IsChecked == true) offers.AddRange(PreviewOffers); loadError = null;
             var now = DateTimeOffset.UtcNow;
             lastStatus = catalog.Revision + Local(now).ToString("yyyyMMdd") + string.Join("|", offers.Select(o => o.Status(now) + (now < o.Starts) + (now >= o.Ends)));
             metrics.Children.Clear();
@@ -71,23 +72,23 @@ public sealed partial class OffersView
             for (var i = 0; i < 4; i++) { var card = Metric(labels[i], counts[i].ToString("N0"), icons[i], tints[i], colors[i]); card.MinHeight = 70; card.Margin = new Thickness(0, 0, i < 3 ? 13 : 0, 0); Add(metrics, card, i); }
             var products = readProducts().ToDictionary(p => p.Id);
             var query = search.Text.Trim();
-            var visible = offers.SelectMany(offer => offer.ProductIds.Select(id => (Offer: offer, Product: products.GetValueOrDefault(id))))
-                .Where(row => query.Length == 0 || row.Product != null && new[] { row.Product.Name, row.Product.Sku, row.Product.Barcode }.Any(v => v.Contains(query, StringComparison.OrdinalIgnoreCase)))
-                .Where(row => status.SelectedIndex <= 0 || row.Offer.Status(now) == status.SelectedItem as string)
-                .Where(row => types.SelectedIndex <= 0 || (int)row.Offer.Kind == types.SelectedIndex - 1)
-                .Where(row => MatchesPeriod(row.Offer, now)).ToArray();
+            var visible = offers.Where(offer => query.Length == 0 || offer.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || PromotionRules.For(offer).Description.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    PromotionRules.For(offer).Categories.Any(c => c.Contains(query, StringComparison.OrdinalIgnoreCase)) || offer.ProductIds.Concat(PromotionRules.For(offer).RewardProducts).Concat(PromotionRules.For(offer).Bundle.SelectMany(b => b.Products)).Any(id => products.TryGetValue(id, out var p) && new[] { p.Name, p.Sku, p.Barcode }.Any(v => v.Contains(query, StringComparison.OrdinalIgnoreCase))))
+                .Where(offer => status.SelectedIndex <= 0 || offer.Status(now) == status.SelectedItem as string)
+                .Where(offer => types.SelectedIndex <= 0 || PromotionRules.For(offer).Scope.ToString() == types.SelectedItem as string)
+                .Where(offer => MatchesPeriod(offer, now)).ToArray();
             var size = (int)(pageSize.SelectedItem ?? 5); var pages = Math.Max(1, (visible.Length + size - 1) / size); page = Math.Clamp(page, 0, pages - 1);
-            table.Children.Clear(); table.Children.Add(Line(true, Text("#", 13, true), Text("Product", 13, true), Text("Offer Type", 13, true), Text("Offer Details", 13, true), Text("Offer Price (LKR)", 13, true), Text("Period", 13, true), Text("Status", 13, true), Text("Actions", 13, true)));
+            table.Children.Clear(); table.Children.Add(Line(true, Text("#", 13, true), Text("Offer Name", 13, true), Text("Offer Type", 13, true), Text("Applies To", 13, true), Text("Conditions / Reward", 13, true), Text("Period", 13, true), Text("Status", 13, true), Text("Actions", 13, true)));
             var start = page * size;
-            for (var i = start; i < Math.Min(start + size, visible.Length); i++) table.Children.Add(OfferRow(visible[i].Offer, visible[i].Product, i + 1));
+            for (var i = start; i < Math.Min(start + size, visible.Length); i++) table.Children.Add(OfferRow(visible[i], null, i + 1));
             if (visible.Length == 0)
             {
                 var empty = new StackPanel { Margin = new Thickness(20, 60, 20, 60), HorizontalAlignment = HorizontalAlignment.Center };
                 empty.Children.Add(Icon(TagGlyph, 42)); empty.Children.Add(Text(offers.Count == 0 ? "No offers created yet" : "No matching offers found", 20, true));
-                if (offers.Count == 0) { empty.Children.Add(Text("Create your first promotion to get started.", 14, color: Muted)); empty.Children.Add(Action("Create Offer", () => EditOffer(null), Plus, true)); }
+                if (offers.Count == 0) { empty.Children.Add(Text("Use Create Offer at the top-right to add a promotion. Preview examples are optional and never saved.", 14, color: Muted)); }
                 table.Children.Add(empty);
             }
-            pageInfo.Text = $"Showing {(visible.Length == 0 ? 0 : start + 1)} – {Math.Min(start + size, visible.Length)} of {visible.Length:N0} product offers";
+            pageInfo.Text = $"Showing {(visible.Length == 0 ? 0 : start + 1)} – {Math.Min(start + size, visible.Length)} of {visible.Length:N0} offers";
             pagination.Children.Clear();
             void Page(string label, int target)
             { var button = Action(label, () => { page = target; Refresh(); }, primary: target == page); button.Margin = new Thickness(4, 0, 0, 0); button.IsEnabled = target >= 0 && target < pages; pagination.Children.Add(button); }

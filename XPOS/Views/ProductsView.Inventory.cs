@@ -27,7 +27,7 @@ public partial class ProductsView
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(Text(product.Name, 20, true));
         info.Children.Add(Text($"SKU: {product.Sku}   Barcode: {product.Barcode}", 13));
-        info.Children.Add(Text($"Available: {product.Stock:N0} {product.Unit}", 15, true, Green));
+        info.Children.Add(Text($"Available: {product.Stock:0.###} {product.Unit}", 15, true, Green));
         overview.Children.Add(info);
         panel.Children.Add(overview);
         var operation = new ComboBox { ItemsSource = new[] { "Stock In", "Stock Out", "Stock Correction" }, SelectedIndex = 0, MinHeight = 37 };
@@ -67,26 +67,27 @@ public partial class ProductsView
         preview.Margin = new Thickness(0, 12, 0, 12);
         preview.TextWrapping = TextWrapping.Wrap;
         panel.Children.Add(preview); panel.Children.Add(feedback);
-        bool Preview(out int value, out int next)
+        bool Preview(out decimal value, out decimal next)
         {
             next = product.Stock;
-            if (!int.TryParse(quantity.Text.Trim(), NumberStyles.None, CultureInfo.CurrentCulture, out value)) return false;
-            long computed = operation.SelectedIndex switch
+            if (!decimal.TryParse(quantity.Text.Trim(), NumberStyles.Number, CultureInfo.CurrentCulture, out value)) return false;
+            decimal computed = operation.SelectedIndex switch
             {
-                0 => (long)product.Stock + value,
-                1 => (long)product.Stock - value,
+                0 => product.Stock + value,
+                1 => product.Stock - value,
                 2 => value,
                 _ => -1
             };
-            if (computed < 0 || computed > int.MaxValue || (operation.SelectedIndex != 2 && value == 0)) return false;
-            next = (int)computed;
+            if (value < 0 || computed < 0 || computed > int.MaxValue || (operation.SelectedIndex != 2 && value == 0)) return false;
+            if (computed > 0 && !QuantityRules.Valid(computed, product.Unit)) return false;
+            next = computed;
             return true;
         }
         void UpdatePreview()
         {
             preview.Text = Preview(out _, out var next)
-                ? $"Previous Stock: {product.Stock:N0}   ·   Change: {next - product.Stock:+0;-0;0}   ·   New Stock: {next:N0}"
-                : $"Previous Stock: {product.Stock:N0}   ·   Enter a valid quantity to preview the new stock.";
+                ? $"Previous Stock: {product.Stock:0.###}   ·   Change: {next - product.Stock:+0.###;-0.###;0}   ·   New Stock: {next:0.###}"
+                : $"Previous Stock: {product.Stock:0.###}   ·   Enter a valid quantity to preview the new stock.";
         }
         void ChangeReasons()
         {
@@ -112,7 +113,7 @@ public partial class ProductsView
             if (next == product.Stock) { feedback.Text = "The adjustment must change the stock count."; return false; }
             if (operation.SelectedIndex != 0 && reason.SelectedIndex <= 0) { feedback.Text = "Choose a reason."; return false; }
             if (operation.SelectedIndex == 2 && MessageBox.Show(Window.GetWindow(panel),
-                $"Correct {product.Name} from {product.Stock:N0} to {next:N0} {product.Unit}? Difference: {next - product.Stock:+0;-0;0}.",
+                $"Correct {product.Name} from {product.Stock:0.###} to {next:0.###} {product.Unit}? Difference: {next - product.Stock:+0.###;-0.###;0}.",
                 "Confirm Stock Correction", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
             var explanation = reason.SelectedIndex > 0 ? reason.SelectedItem?.ToString() ?? "" : "";
             if (!string.IsNullOrWhiteSpace(notes.Text)) explanation += (explanation.Length > 0 ? " · " : "") + notes.Text.Trim();

@@ -63,16 +63,16 @@ public partial class CheckoutView
     private Product CanonicalProduct(CheckoutInventoryItem item) =>
         new(CheckoutKey(item), item.Name, item.Category, item.Price);
 
-    private bool CanSetProductQuantity(Product product, int quantity)
+    private bool CanSetProductQuantity(Product product, decimal quantity)
     {
         if (!inventorySettingsAvailable || (inventoryTracking && inventorySource == null))
         {
             Ui.Notice("Inventory settings or product data could not be loaded. Reopen Checkout and try again.");
             return false;
         }
-        if (quantity is < 1 or > 999)
+        if (!QuantityRules.Valid(quantity, InventoryFor(product)?.Unit ?? "Piece"))
         {
-            Ui.Notice("Quantity must be between 1 and 999.");
+            Ui.Notice("Enter a positive quantity valid for this product unit (up to three decimal places for kg, g, L or ml).");
             return false;
         }
         var stock = InventoryFor(product);

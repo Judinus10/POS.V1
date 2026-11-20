@@ -1,3 +1,4 @@
+using Xpos.UI.Models;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -163,6 +164,7 @@ public partial class CheckoutView
 
         var rowActions = new WrapPanel { Margin = new Thickness(0, 8, 0, 2) };
         rowActions.Children.Add(CreateButton("Edit (F3)", EditQuantity, EditIcon));
+        rowActions.Children.Add(CreateButton("Coupon / Offers", ShowCoupons, DashboardIcons.Tag));
         rowActions.Children.Add(CreateButton("Discount", () => SetDiscount(false), DashboardIcons.Tag));
         rowActions.Children.Add(CreateButton("Item Discount", () => SetDiscount(true), PercentIcon));
         rowActions.Children.Add(CreateButton("Remove", () =>
@@ -184,9 +186,11 @@ public partial class CheckoutView
     private void Refresh()
     {
         UpdatePromotions();
-        var selectedCustomer = customers.Data.Customers.FirstOrDefault(item => item.Id == customerId);
+        CustomerData customerSnapshot;
+        try { customerSnapshot = PromotionStore.CheckoutCustomers; } catch { customerSnapshot = customers.Data; }
+        var selectedCustomer = customerSnapshot.Customers.FirstOrDefault(item => item.Id == customerId);
         var customerName = selectedCustomer is null ? "" : $"   |   {selectedCustomer.Name}";
-        receiptLabel.Text = $"Receipt: RCP-{customers.Data.NextReceipt:D6}   |   Cashier: Operator{customerName}";
+        receiptLabel.Text = $"Receipt: RCP-{customerSnapshot.NextReceipt:D6}   |   Cashier: Operator{customerName}";
         if (customerButton is not null)
             customerButton.ToolTip = selectedCustomer?.Name ?? "Attach a customer to this bill";
         cartRows.Children.Clear();
@@ -234,12 +238,12 @@ public partial class CheckoutView
                 step.Height = 30;
                 step.Margin = new Thickness(0);
             }
-            fewer.IsEnabled = line.Count() > 1;
-            more.IsEnabled = line.Count() < 999;
+            fewer.IsEnabled = line.Sum(l => l.Quantity) > 1;
+            more.IsEnabled = line.Sum(l => l.Quantity) < 999;
             AutomationProperties.SetName(fewer, $"Decrease {product.Name} quantity");
             AutomationProperties.SetName(more, $"Increase {product.Name} quantity");
             Place(quantity, fewer, 0, new Thickness(0));
-            var count = Label(line.Count().ToString(), 13);
+            var count = Label(line.Sum(l => l.Quantity).ToString(), 13);
             count.TextAlignment = TextAlignment.Center;
             Place(quantity, new Border
             {
@@ -271,7 +275,7 @@ public partial class CheckoutView
 
         var subtotal = pricedBill.Subtotal;
         totals.Children.Clear();
-        AddTotal("Items", $"{groups.Length} {(groups.Length == 1 ? "product" : "products")} · {cart.Count} {(cart.Count == 1 ? "unit" : "units")}");
+        AddTotal("Items", $"{groups.Length} {(groups.Length == 1 ? "product" : "products")} · {cart.Sum(l => l.Quantity):0.###} {(cart.Sum(l => l.Quantity) == 1 ? "unit" : "units")}");
         AddTotal("Subtotal", Money(subtotal));
         AddTotal("Discount", Money(subtotal - Total()));
         AddTotal("Total", Money(Total()), true);
@@ -312,7 +316,7 @@ public partial class CheckoutView
         cashValue.IsEnabled = method == "Cash";
         foreach (var (name, choice) in payButtons)
             SetActive(choice, name == method);
-        RefreshChange();
+        if (IsLoaded) Refresh(); else RefreshChange();
     }
 
     private void RefreshChange()

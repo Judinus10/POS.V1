@@ -1,0 +1,138 @@
+using Xpos.UI.Models;
+using System.Text.Json;
+if (!LocalPosStore.DirectoryPath.StartsWith("/tmp/xpos-advanced-tests/")) throw new Exception("Isolated test directory required.");
+var now = DateTimeOffset.UtcNow; int count=0;
+void Check(bool value,string name) { if(!value) throw new Exception(name); Console.WriteLine("PASS " + name); count++; }
+void Reject(Action action,string name) { try { action(); } catch(Exception e) when(e is InvalidOperationException or OverflowException) { Check(true,name); return; } throw new Exception("Not rejected: "+name); }
+var a=Guid.Parse("10000000-0000-0000-0000-000000000001"); var b=Guid.Parse("10000000-0000-0000-0000-000000000002");var c=Guid.Parse("10000000-0000-0000-0000-000000000003");var person=Guid.Parse("20000000-0000-0000-0000-000000000001");
+var catalog=new ProductCatalog([new("Rice","A","A","Grocery","Kg",50,100,100,true){Id=a}, new("Milk","B","B","Dairy","L",80,200,100,true){Id=b},new("Soap","C","C","Household","Piece",10,30,100,true){Id=c}],[]);
+Promotion Offer(OfferScope scope=OfferScope.Product, RewardKind reward=RewardKind.Percentage,decimal value=10,Guid[]? ids=null) => new(Guid.NewGuid(),"Test",ids??[a],PromotionKind.Percentage,value,now.AddDays(-1),now.AddDays(1)) { Rules = new(){Scope=scope,Reward=reward} };
+PricingInput Input(Guid id,decimal qty=1,int key=1) {var p=catalog.Products.Single(p=>p.Id==id);return new(key,id,p.Barcode,p.Name,p.Category,qty,p.Price);}
+SaleQuote Q(Promotion[] offers,PricingInput[]? cart=null,PromotionContext? ctx=null,DateTimeOffset? at=null,decimal manual=0)=>PricingEngine.Quote(cart??[Input(a)],manual,catalog,new(offers,TimeZoneInfo.Local.Id),at??now,ctx??new());
+void Seed(Promotion[] offers) => LocalPosStore.Update(d=> {d.Set("products",catalog);d.Set("promotions",new PromotionCatalog(offers,TimeZoneInfo.Local.Id)); d.Set("customers",new CustomerData([new Customer(person,"Customer","+94771234567","","",false)],[],100,1000));d.Set("promotion-redemptions",Array.Empty<PromotionRedemption>());d.Set("receipts",Array.Empty<CompletedReceipt>()); return true; });
+if(args.FirstOrDefault()=="restart") { var receipt=PromotionStore.Receipts().Single();Check(receipt.Pricing.Total==90,"Restart receipt snapshot"); Check(PromotionStore.Usage().Length==1,"Restart redemption persistence");return; }
+if (args.FirstOrDefault()=="race")
+{
+    try { var expected=JsonSerializer.Deserialize<SaleQuote>(File.ReadAllText(Path.Combine(LocalPosStore.DirectoryPath,"race-quote.json")))!;
+        new CustomerStore().CompleteSale(null,expected.Total,"Concurrent",1,[new(a,1)],Guid.Parse(args[1]),true,"Cash",expected); return; }
+    catch(InvalidOperationException) { Environment.ExitCode=4; return; }
+}
+var product=Offer(); Check(Q([product]).Total==90,"Product percentage");
+Check(Q([Offer(reward:RewardKind.FixedDiscount,value:15)]).Total==85,"Product fixed amount");
+Check(Q([Offer(reward:RewardKind.FixedPrice,value:60)]).Total==60,"Product fixed selling price");
+var qty=Offer(OfferScope.Quantity,ids:[c]) with { Rules=new(){Scope=OfferScope.Quantity,MinimumQuantity=3} };
+Check(Q([qty],[Input(c,2)]).Total==60&&Q([qty],[Input(c,3)]).Total==81,"Minimum quantity threshold");
+var weight=Offer(OfferScope.Weight) with {Rules=new(){Scope=OfferScope.Weight,MinimumWeightKg=1,StrictThreshold=true}};
+Check(Q([weight],[Input(a,1)]).Total==100&&Q([weight],[Input(a,1.5m)]).Total==135,"Strict kg threshold and fractional pricing");
+var grams=catalog with {Products=catalog.Products.Select(p=>p.Id==a?p with{Unit="g",Price=.1m}:p).ToArray()};
+Check(PricingEngine.Quote([Input(a,1500)],0,grams,new([weight],TimeZoneInfo.Local.Id),now).Total==135,"Gram to kg conversion");
+var volume=Offer(OfferScope.Volume,ids:[b]) with{Rules=new(){Scope=OfferScope.Volume,MinimumVolumeL=2}};
+Check(Q([volume],[Input(b,2.5m)]).Total==450,"Volume threshold");
+Check(QuantityRules.Volume(2500,"ml")==2.5m,"Millilitre normalization");
+Reject(()=>Q([],[Input(c,.5m)]),"Fractional pieces rejected");
+var bogo=Offer(OfferScope.BuyGet,value:100,ids:[c]) with{Rules=new(){Scope=OfferScope.BuyGet,BuyQuantity=2,RewardQuantity=1,TransactionLimit=10}};
+Check(Q([bogo],[Input(c,2)]).Total==60&&Q([bogo],[Input(c,3)]).Total==60,"Buy 2 get 1 requires reward in cart");
+Check(Q([bogo],[Input(c,6)]).Total==120&&Q([bogo],[Input(c,6)]).Applied.Single().Uses==2,"Repeated BOGO cycles");
+var half=bogo with{Value=50}; Check(Q([half],[Input(c,3)]).Total==75,"Buy/get discounted reward");
+var bundle=Offer(OfferScope.Bundle,RewardKind.FixedPrice,200,[]) with{Rules=new(){Scope=OfferScope.Bundle,Reward=RewardKind.FixedPrice,Bundle=[new([a],1),new([b],1)]}};
+Check(Q([bundle],[Input(a),Input(b,key:2)]).Total==200,"Fixed bundle price");
+Check(Q([bundle],[Input(a)]).Total==100,"Missing bundle ingredient blocks reward");
+var mix=bundle with{Rules=bundle.Rules! with{Bundle=[new([a,b],2)]}};
+Check(Q([mix],[Input(b,2)]).Total==200,"Mix and match alternatives");
+var optional=bundle with{Rules=bundle.Rules! with{Bundle=[new([a],1),new([b],1,true)]}};
+Check(Q([optional],[Input(a)]).Total==100,"Optional bundle item not required");
+Check(Q([bundle with{Value=10,Rules=bundle.Rules! with{Reward=RewardKind.Percentage}}],[Input(a),Input(b,key:2)]).Total==270,"Bundle percent allocation");
+Check(Q([bundle with{Value=50,Rules=bundle.Rules! with{Reward=RewardKind.FixedDiscount}}],[Input(a),Input(b,key:2)]).Total==250,"Bundle fixed discount");
+var category=Offer(OfferScope.Category,ids:[]) with{Rules=new(){Scope=OfferScope.Category,Categories=["Grocery","Dairy"],MinimumSpend=250}};
+Check(Q([category],[Input(a),Input(b,key:2)]).Total==270,"Multi-category minimum spending");
+var cart=Offer(OfferScope.Cart,ids:[]) ; Check(Q([cart],[Input(a),Input(b,key:2)]).Total==270,"Cart percentage");
+Check(Q([cart with{Value=40,Rules=cart.Rules! with{Reward=RewardKind.FixedDiscount}}]).Total==60,"Cart fixed discount");
+Check(Q([cart with{Rules=cart.Rules! with{MinimumSpend=150}}]).Total==100,"Minimum spend ineligible");
+var tier=cart with{Rules=cart.Rules! with{TierBasis=ThresholdBasis.Spend,Tiers=[new(50,5),new(200,20)]}};
+Check(Q([tier],[Input(a,3)]).Total==240,"Highest spending tier");
+Check(Q([tier with{Rules=tier.Rules! with{TierBasis=ThresholdBasis.WeightKg,Tiers=[new(2,20)]}}],[Input(a,3)]).Total==240,"Weight tier");
+Check(Q([cart with{Value=80,Rules=cart.Rules! with{MaximumDiscount=10}}]).Total==90,"Maximum cap");
+var local=TimeZoneInfo.ConvertTime(now,TimeZoneInfo.Local);
+Check(Q([cart with{Rules=cart.Rules! with{Weekdays=[local.DayOfWeek],DailyStart=local.TimeOfDay.Add(TimeSpan.FromMinutes(-1))<TimeSpan.Zero?TimeSpan.Zero:local.TimeOfDay.Add(TimeSpan.FromMinutes(-1)),DailyEnd=local.TimeOfDay.Add(TimeSpan.FromMinutes(1))>=TimeSpan.FromDays(1)?TimeSpan.FromDays(1).Subtract(TimeSpan.FromTicks(1)):local.TimeOfDay.Add(TimeSpan.FromMinutes(1))}}]).Total==90,"Happy hour and weekday");
+Check(Q([cart with{Name="Christmas",Rules=cart.Rules! with{Description="Configurable festival"}}]).Total==90,"Festival not hardcoded");
+Check(Q([cart],at:cart.Ends).Total==100,"Exclusive expiry; held bill reprices");
+Check(Q([cart with{Starts=now.AddDays(1)}]).Total==100,"Scheduled not eligible");
+var customerOffer=cart with{Rules=cart.Rules! with{Scope=OfferScope.Customer,Customers=[person]}};
+Check(Q([customerOffer]).Total==100&&Q([customerOffer],ctx:new(){CustomerId=person}).Total==90,"Customer-specific eligibility");
+Check(Q([cart with{Rules=cart.Rules! with{Groups=[new("VIP",[person])]}}],ctx:new(){CustomerId=person}).Total==90,"Customer group");
+Check(Q([cart with{Rules=cart.Rules! with{Birthday=true}}],ctx:new(){CustomerId=person,Birthday=local.Date}).Total==90,"Recorded birthday");
+Check(Q([cart with{Rules=cart.Rules! with{Birthday=true}}],ctx:new(){CustomerId=person}).Total==100,"No inferred birthday");
+Check(Q([cart with{Rules=cart.Rules! with{FirstPurchase=true}}],ctx:new(){CustomerId=person,FirstPurchase=true}).Total==90,"First purchase");
+var points=cart with{Value=25,Rules=cart.Rules! with{Reward=RewardKind.BonusPoints,LoyaltyMember=true}};
+Check(Q([points],ctx:new(){CustomerId=person,LoyaltyMember=true}).BonusPoints==25,"Loyalty bonus");
+var coupon=cart with{Rules=cart.Rules! with{Scope=OfferScope.Coupon,Coupons=[new("SAVE10",1,1)]}};
+Check(Q([coupon],ctx:new(){CustomerId=person,Coupons=[" save10 "]}).Total==90,"Coupon normalized");
+Check(Q([coupon],ctx:new(){Coupons=["UNKNOWN"]}).Notices.Length==1,"Unknown coupon feedback");
+var used=new PromotionRedemption(Guid.NewGuid(),coupon.Id,person,"SAVE10",1,10,0,now);
+Check(Q([coupon],ctx:new(){CustomerId=person,Coupons=["SAVE10"],Redemptions=[used]}).Total==100,"Single-use coupon exhausted");
+var payment=cart with{Rules=cart.Rules! with{Scope=OfferScope.Payment,PaymentMethods=["Card"]}};
+Check(Q([payment]).Total==100&&Q([payment],ctx:new(){Payment="Card"}).Total==90,"Payment changes recalculate");
+Check(Q([payment with{Rules=payment.Rules! with{Bank="Bank"}}],ctx:new(){Payment="Card"}).Total==100,"Generic Card never bank evidence");
+Check(Q([payment with{Rules=payment.Rules! with{Bank="Bank"}}],ctx:new(){Payment="Card",VerifiedBank="Bank"}).Total==90,"Trusted adapter bank eligibility contract");
+Check(Q([product,product with{Id=Guid.NewGuid(),Value=20}]).Total==80,"Highest benefit exclusive conflict");
+var stackable=cart with{Rules=cart.Rules! with{Stackable=true}};
+Check(Q([product,stackable]).Total==81,"Explicit stacking applies to remaining net");
+Check(Q([bogo,bogo with{Id=Guid.NewGuid()}],[Input(c,3)]).Total==60,"No duplicate bundle reward quantities");
+var manual=Q([product],[Input(a) with{ManualOverride=true,ManualDiscount=5}]);Check(manual.Total==95&&manual.Applied.Length==0,"Manual item replacement preserved");
+var zero=Q([cart with{Value=9999,Rules=cart.Rules! with{Reward=RewardKind.FixedDiscount}}]);Check(zero.Total==0,"Nonnegative sale total");
+var allocated=Q([cart],[Input(a),Input(b,key:2)],manual:17.13m);
+Check(allocated.Payable.Sum(a=>a.Amount)==allocated.Total&&allocated.Subtotal-allocated.Discount==allocated.Total,"Exact allocation and receipt conservation");
+var refunds=Enumerable.Range(0,3).Select(i=>PricingEngine.Refund(Q([product],[Input(a,3)]),1,1,i)).Sum();Check(refunds==270,"Refund cumulative rounding uses original snapshot");
+Reject(()=>PricingEngine.Refund(allocated,1,2),"Over-refund calculation rejected");
+Check(PromotionValidation.Errors(coupon with{Rules=coupon.Rules! with{Coupons=[new("!",-1)]}}).ContainsKey("Coupons"),"Coupon validation");
+Check(PromotionValidation.Errors(cart with{Value=101}).ContainsKey("Value"),"Invalid percentage validation");
+var legacy=JsonSerializer.Deserialize<Promotion>(JsonSerializer.Serialize(product with{Rules=null}))!;
+Check(Q([legacy]).Total==90,"Legacy percentage adapter");
+Check(Q([legacy with{Kind=PromotionKind.FixedAmount,Value=15}]).Total==85,"Legacy fixed adapter");
+var json=JsonSerializer.Serialize(catalog).Replace("\"Stock\":100", "\"Stock\":100");Check(JsonSerializer.Deserialize<ProductCatalog>(json)!.Products[0].Stock==100m,"Integer stock data migration without reset");
+Seed([product]);var quote=PromotionStore.Quote([Input(a)],0,person);var operation=Guid.NewGuid();var store=new CustomerStore();
+store.CompleteSale(person,quote.Total,"Rice",1,[new(a,1)],operation,true,"Cash",quote);
+Check(PromotionStore.Receipts().Single().Pricing.Total==90&&PromotionStore.Usage().Length==1,"Atomic sale and promotion snapshot");
+store.CompleteSale(person,quote.Total,"Rice",1,[new(a,1)],operation,true,"Cash",quote);Check(PromotionStore.Usage().Length==1&&InventoryCatalog.Read().Products[0].Stock==99,"Idempotent repeated completion");
+var saved=PromotionStore.Receipts().Single();PromotionStore.Save(product with{Value=50},PromotionStore.Read().Revision);
+Check(saved.Pricing.Total==90&&PromotionStore.Quote([Input(a)],0).Total==50,"History immutable; cached definitions invalidate");
+Seed([product with{Rules=product.Rules! with{TotalLimit=1}}]);quote=PromotionStore.Quote([Input(a,200)],0);
+Reject(()=>new CustomerStore().CompleteSale(null,quote.Total,"Too much",1,[new(a,200)],Guid.NewGuid(),true,"Cash",quote),"Failed stock sale rejected");
+Check(PromotionStore.Usage().Length==0&&PromotionStore.Receipts().Length==0,"Failed sale consumes no usage or receipt");
+quote=PromotionStore.Quote([Input(a,.5m)],0);new CustomerStore().CompleteSale(null,quote.Total,"Half kg",1,[new(a,.5m)],Guid.NewGuid(),true,"Cash",quote);
+Check(InventoryCatalog.Read().Products[0].Stock==99.5m,"Fractional inventory deduction");
+Check(PromotionStore.Quote([Input(a)],0).Total==100,"Atomic total usage enforcement");
+Seed([points]);quote=PromotionStore.Quote([Input(a)],0,person);new CustomerStore().CompleteSale(person,quote.Total,"Points",1,[new(a,1)],Guid.NewGuid(),true,"Cash",quote);
+Check(new CustomerStore().Data.Purchases.Single().Points==26,"Persisted base plus bonus loyalty points");
+// Overlapping group alternatives must not consume the only product needed by a later required group.
+var overlapping=bundle with {Rules=bundle.Rules! with { Bundle=[new([a,b],1),new([a],1)] }};
+Check(Q([overlapping],[Input(a),Input(b,key:2)]).Total==200,"Capacity-flow bundle alternatives preserve required products");
+Check(Q([tier with{Rules=tier.Rules! with{TierBasis=ThresholdBasis.VolumeL,Tiers=[new(2,20)]}}],[Input(b,3)]).Total==480,"Volume discount tier");
+var overnight=cart with{Rules=cart.Rules! with{DailyStart=TimeSpan.FromHours(22),DailyEnd=TimeSpan.FromHours(2),Weekdays=[DayOfWeek.Friday]}};
+var friday=new DateTimeOffset(new DateTime(2026,11,20,23,0,0),TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026,11,20)));
+overnight=overnight with{Starts=friday.AddDays(-1),Ends=friday.AddDays(2)};
+Check(Q([overnight],at:friday.AddHours(2)).Total==90&&Q([overnight],at:friday.AddHours(4)).Total==100,"Overnight window uses starting weekday");
+var priorityOffer=product with{Id=Guid.NewGuid(),Rules=product.Rules! with{Priority=10}};
+Check(Q([product,priorityOffer]).Applied.Single().OfferId==priorityOffer.Id,"Priority breaks equal monetary benefit");
+var perCustomer=cart with{Rules=cart.Rules! with{CustomerLimit=1}};
+var past=new PromotionRedemption(Guid.NewGuid(),perCustomer.Id,person,null,1,10,0,now);
+Check(Q([perCustomer],ctx:new(){CustomerId=person,Redemptions=[past]}).Total==100,"Per-customer usage exhausted");
+Check(Q([perCustomer]).Total==100,"Per-customer limit requires customer");
+var multiple=Q([cart],[Input(a,1.003m),Input(b,.007m,key:2)],manual:.13m);
+Check(multiple.Total==multiple.Payable.Sum(x=>x.Amount),"Fractional cent allocation conserves payable total");
+var third=Q([],[Input(a,3)],manual:.01m);
+Check(Enumerable.Range(0,3).Sum(i=>PricingEngine.Refund(third,1,1,i))==299.99m,"Refund last cent conserved across partial returns");
+Seed([product with{Rules=product.Rules! with{TotalLimit=1}}]);quote=PromotionStore.Quote([Input(a)],0);
+Directory.CreateDirectory(LocalPosStore.DirectoryPath);File.WriteAllText(Path.Combine(LocalPosStore.DirectoryPath,"race-quote.json"),JsonSerializer.Serialize(quote));
+System.Diagnostics.Process Child() {var info=new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true};if(Path.GetFileNameWithoutExtension(Environment.ProcessPath)=="dotnet") info.ArgumentList.Add(System.Reflection.Assembly.GetExecutingAssembly().Location);info.ArgumentList.Add("race");info.ArgumentList.Add(Guid.NewGuid().ToString());return System.Diagnostics.Process.Start(info)!;}
+using(var one=Child()) using(var two=Child()) {one.WaitForExit();two.WaitForExit();Console.WriteLine($"CHILD {one.ExitCode}/{two.ExitCode} {one.StandardError.ReadToEnd()} {two.StandardError.ReadToEnd()}");Check(new[]{one.ExitCode,two.ExitCode}.Order().SequenceEqual(new[]{0,4}),"Concurrent sale redeems final offer use once");}
+Check(PromotionStore.Receipts().Length==1&&PromotionStore.Usage().Length==1&&InventoryCatalog.Read().Products[0].Stock==99,"Concurrent redemption stock and receipt consistency");
+var largeProducts=Enumerable.Range(0,10000).Select(i=>new ProductRecord("Catalog "+i,"L"+i,"L"+i,"Large","Piece",1,2,10,true)).ToArray();
+var large=new ProductCatalog([..catalog.Products,..largeProducts],[]);
+var largeOffers=largeProducts.Take(2000).Select(p=>Offer(ids:[p.Id])).Append(product).ToArray();
+var watch=System.Diagnostics.Stopwatch.StartNew();for(int i=0;i<10;i++) {var result=PricingEngine.Quote([Input(a)],0,large,new(largeOffers,TimeZoneInfo.Local.Id),now);if(result.Total!=90)throw new Exception("Large catalog pricing");}watch.Stop();
+Check(watch.Elapsed<TimeSpan.FromSeconds(5),"10 evaluations: 10003 products / 2001 definitions under 5 seconds ("+watch.ElapsedMilliseconds+" ms)");
+Seed([product]);var blankRevision=PromotionStore.Read().Revision;PromotionStore.Save(product with{Rules=product.Rules! with{Birthday=true}},blankRevision,[new(person,DateTime.Today)]);
+Check(PromotionStore.Identities().Single().CustomerId==person,"Birthday eligibility persists separately from customer workflow");
+Seed([product]);quote=PromotionStore.Quote([Input(a)],0);new CustomerStore().CompleteSale(null,quote.Total,"Restart",1,[new(a,1)],Guid.NewGuid(),true,"Cash",quote);
+Console.WriteLine($"{count} assertions passed; restart fixture saved");

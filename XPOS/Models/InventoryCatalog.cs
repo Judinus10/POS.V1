@@ -1,7 +1,7 @@
 namespace Xpos.UI.Models;
 
 public record ProductRecord(string Name, string Barcode, string Sku, string Category, string Unit,
-    decimal Cost, decimal Price, int Stock, bool Active, int Photo = 0)
+    decimal Cost, decimal Price, decimal Stock, bool Active, int Photo = 0)
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public string? ImagePath { get; init; }
@@ -15,9 +15,9 @@ public record ProductRecord(string Name, string Barcode, string Sku, string Cate
     public int MinimumStock { get; init; } = 5;
 }
 
-public record StockMovement(Guid Id, Guid ProductId, DateTimeOffset At, string Operation, int QuantityChange,
-    int PreviousStock, int NewStock, string Reason, string Reference, string Operator, Guid OperationId);
-public record StockSaleLine(Guid ProductId, int Quantity);
+public record StockMovement(Guid Id, Guid ProductId, DateTimeOffset At, string Operation, decimal QuantityChange,
+    decimal PreviousStock, decimal NewStock, string Reason, string Reference, string Operator, Guid OperationId);
+public record StockSaleLine(Guid ProductId, decimal Quantity);
 public record ProductCatalog(ProductRecord[] Products, string[] Categories)
 {
     public long Revision { get; init; }
@@ -32,18 +32,18 @@ internal static class InventoryCatalog
 
     internal static ProductCatalog Read() => LocalPosStore.Read("products", () => new ProductCatalog([], []));
 
-    internal static StockMovement Movement(ProductRecord product, string operation, int next, string reason,
+    internal static StockMovement Movement(ProductRecord product, string operation, decimal next, string reason,
         string reference, string actor, Guid operationId) => new(Guid.NewGuid(), product.Id, DateTimeOffset.Now,
             operation, checked(next - product.Stock), product.Stock, next, reason, reference, actor, operationId);
 
-    internal static ProductCatalog Adjust(Guid productId, string operation, int quantity, string reason,
-        string reference, string actor, int expectedStock, Guid operationId) => LocalPosStore.Update(document =>
+    internal static ProductCatalog Adjust(Guid productId, string operation, decimal quantity, string reason,
+        string reference, string actor, decimal expectedStock, Guid operationId) => LocalPosStore.Update(document =>
     {
         var catalog = document.Get("products", () => new ProductCatalog([], []));
         var repeated = catalog.Movements.FirstOrDefault(item => item.OperationId == operationId);
         if (repeated != null)
         {
-            var requestedChange = operation == "Stock Correction" ? (long)quantity - expectedStock : operation == "Stock Out" ? -(long)quantity : quantity;
+            var requestedChange = operation == "Stock Correction" ? quantity - expectedStock : operation == "Stock Out" ? -quantity : quantity;
             if (repeated.ProductId != productId || repeated.Operation != operation || repeated.QuantityChange != requestedChange ||
                 repeated.Reason != reason || repeated.Reference != reference || repeated.Operator != actor)
                 throw new InvalidOperationException("This adjustment was already saved with different values. Reopen the adjustment dialog.");
@@ -53,8 +53,8 @@ internal static class InventoryCatalog
             ?? throw new InvalidOperationException("The product no longer exists.");
         if (!product.TrackInventory) throw new InvalidOperationException("Enable stock tracking for this product before adjusting stock.");
         if (product.Stock != expectedStock) throw new InvalidOperationException("Stock changed while this dialog was open. Reopen the adjustment and confirm the updated count.");
-        if (quantity < 0 || (operation != "Stock Correction" && quantity == 0))
-            throw new InvalidOperationException("Enter a valid whole-number quantity.");
+        if (quantity < 0 || quantity > 0 && !QuantityRules.Valid(quantity, product.Unit) || (operation != "Stock Correction" && quantity == 0))
+            throw new InvalidOperationException("Enter a valid nonnegative quantity for this product unit.");
         if (operation != "Stock In" && string.IsNullOrWhiteSpace(reason))
             throw new InvalidOperationException("Choose a reason for this operation.");
         var next = operation switch
@@ -86,9 +86,10 @@ internal static class InventoryCatalog
         foreach (var line in lines.GroupBy(item => item.ProductId))
         {
             var quantity = checked(line.Sum(item => item.Quantity));
-            if (quantity <= 0) throw new InvalidOperationException("Sale quantities must be positive whole numbers.");
+            if (quantity <= 0) throw new InvalidOperationException("Sale quantities must be positive.");
             if (!products.TryGetValue(line.Key, out var product) || !product.Active)
                 throw new InvalidOperationException("A product is no longer available. Review the cart.");
+            if (!QuantityRules.Valid(quantity, product.Unit)) throw new InvalidOperationException("Invalid quantity for this product unit.");
             if (!deductStock || !product.TrackInventory) continue;
             if (quantity > product.Stock) throw new InvalidOperationException($"Only {product.Stock} units of {product.Name} are available.");
             var next = checked(product.Stock - quantity);

@@ -45,12 +45,14 @@ public sealed partial class OffersView : UserControl
     }
     private void Toggle(Promotion offer)
     {
+        if (PreviewOffers.Any(p => p.Id == offer.Id)) { Ui.Notice("Preview examples cannot change saved data."); return; }
         if (MessageBox.Show(Window.GetWindow(this), $"{(offer.Enabled ? "Deactivate" : "Activate")} {offer.Name}?", "Offer Status",
             MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             TryChange(() => PromotionStore.Save(offer with { Enabled = !offer.Enabled }, catalog.Revision));
     }
     private void Delete(Promotion offer)
     {
+        if (PreviewOffers.Any(p => p.Id == offer.Id)) { Ui.Notice("Uncheck Show Preview to hide examples."); return; }
         if (MessageBox.Show(Window.GetWindow(this), $"Delete {offer.Name}? Referenced offers will be deactivated and retained for completed receipts.",
             "Delete Offer", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         TryChange(() => { if (PromotionStore.Remove(offer.Id, catalog.Revision)) Ui.Notice("The offer was deactivated because completed receipts reference it."); });

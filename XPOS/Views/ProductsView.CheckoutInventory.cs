@@ -4,7 +4,7 @@ using System.Windows.Media;
 namespace Xpos.UI.Views;
 
 internal sealed record CheckoutInventoryItem(
-    string Barcode, string Name, string Category, string Unit, decimal Price, int Stock, bool Active)
+    string Barcode, string Name, string Category, string Unit, decimal Price, decimal Stock, bool Active)
 {
     public ImageSource? Image { get; init; }
     public bool TrackInventory { get; init; } = true;

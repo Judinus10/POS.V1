@@ -39,12 +39,13 @@ public partial class ProductsView
                 cell = cell.Select(value => value.Trim()).ToArray();
                 if (new[] { 0, 3, 4 }.Any(index => string.IsNullOrWhiteSpace(cell[index])) ||
                     !CsvAmount(cell[5], out var cost) || !CsvAmount(cell[6], out var price) ||
-                    !int.TryParse(cell[7], NumberStyles.None, CultureInfo.InvariantCulture, out var stock) ||
+                    !decimal.TryParse(cell[7], NumberStyles.Number, CultureInfo.InvariantCulture, out var stock) ||
                     !bool.TryParse(cell[8], out var active))
                     throw new InvalidDataException($"CSV record {record} contains missing fields, invalid amounts, stock, or status.");
                 if ((cell[1].Length > 0 && !barcodes.Add(cell[1])) || (cell[2].Length > 0 && !skus.Add(cell[2])))
                     throw new InvalidDataException($"CSV record {record} has a duplicate barcode or SKU.");
                 var category = CanonicalCategory(cell[3], imported.Select(item => item.Category));
+                if (stock < 0 || stock > 0 && !QuantityRules.Valid(stock, CanonicalUnit(cell[4]))) throw new InvalidDataException($"CSV record {record} has an invalid quantity for its unit.");
                 imported.Add(new ProductRecord(Clean(cell[0]), cell[1], cell[2], category, CanonicalUnit(cell[4]), cost, price, stock, active));
             }
             if (imported.Count > 0 && CommitCatalog(entries.Concat(imported))) ResetPage();

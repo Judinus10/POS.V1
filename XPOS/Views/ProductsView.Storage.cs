@@ -61,7 +61,13 @@ public partial class ProductsView
         foreach (var key in imageCache.Keys.Where(key => !imageKeys.Contains(key)).ToArray()) imageCache.Remove(key);
     }
 
-    internal void RefreshInventorySnapshot() => LoadCatalog();
+    private string? checkoutCatalogStamp;
+    internal void RefreshInventorySnapshot()
+    {
+        var stamp = LocalPosStore.Stamp;
+        if (checkoutCatalogStamp == stamp && catalogAvailable) return;
+        LoadCatalog(); if (catalogAvailable) checkoutCatalogStamp = stamp;
+    }
 
     private bool CommitCatalog(IEnumerable<ProductRecord> products, IEnumerable<string>? addedCategories = null)
     {

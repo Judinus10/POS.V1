@@ -19,8 +19,8 @@ public record HeldBill(Guid Id, DateTime HeldAt, IReadOnlyList<Product> Items)
 public partial class CheckoutView : UserControl
 {
     private record Tile(Product Product, string Pack, Rect Photo);
-    private record Line(int Id, Product Product);
-    private record SavedBill(IReadOnlyList<Line> Lines, IReadOnlyDictionary<int, decimal> Discounts, decimal BillDiscount, Guid? CustomerId);
+    private record Line(int Id, Product Product, decimal Quantity = 1);
+    private record SavedBill(IReadOnlyList<Line> Lines, IReadOnlyDictionary<int, decimal> Discounts, decimal BillDiscount, Guid? CustomerId, string[] Coupons);
 
     private static readonly Tile[] Tiles =
     [
@@ -89,18 +89,16 @@ public partial class CheckoutView : UserControl
         Refresh();
     }
 
-    private void AddUnits(Product product, int count)
+    private void AddUnits(Product product, decimal count)
     {
         var line = cart.FirstOrDefault(item => item.Product.Barcode == product.Barcode);
-        product = line?.Product ?? product;
-        var id = line?.Id ?? ++nextLine;
-        for (var index = 0; index < count; index++)
-            cart.Add(new(id, product));
+        if (line == null) cart.Add(new(++nextLine, product, count));
+        else cart[cart.IndexOf(line)] = line with { Quantity = line.Quantity + count };
     }
 
     private bool AddProduct(Product product)
     {
-        var currentQuantity = cart.Count(item => item.Product.Barcode == product.Barcode);
+        var currentQuantity = cart.Where(item => item.Product.Barcode == product.Barcode).Sum(item => item.Quantity);
         if (!CanSetProductQuantity(product, currentQuantity + 1))
             return false;
         sampleCart = false;
@@ -156,43 +154,21 @@ public partial class CheckoutView : UserControl
         }
     }
 
-    private void SelectQuantity(int id, int count)
+    private void SelectQuantity(int id, decimal count)
     {
-        sampleCart = false;
-        if (count is < 0 or > 999)
-            return;
         var line = cart.FirstOrDefault(item => item.Id == id);
-        if (line is null)
-            return;
-        var existing = cart.Count(item => item.Id == id);
-        if (count > existing && !CanSetProductQuantity(line.Product, count))
-            return;
-        if (count > existing)
-            AddUnits(line.Product, count - existing);
-        else if (count == 0)
-            cart.RemoveAll(item => item.Id == id);
-        else
-        {
-            var removed = existing - count;
-            for (var index = cart.Count - 1; index >= 0 && removed > 0; index--)
-            {
-                if (cart[index].Id == id)
-                {
-                    cart.RemoveAt(index);
-                    removed--;
-                }
-            }
-        }
-
-        if (count == 0)
-            discounts.Remove(id);
+        if (line == null || count < 0) return;
+        if (count > 0 && !CanSetProductQuantity(line.Product, count)) return;
+        sampleCart = false;
+        if (count == 0) { cart.Remove(line); discounts.Remove(id); }
+        else cart[cart.IndexOf(line)] = line with { Quantity = count };
         selection = count == 0 ? null : id;
         Refresh();
     }
 
     private void AdjustQuantity(int id, int change)
     {
-        var current = cart.Count(item => item.Id == id);
+        var current = cart.Where(item => item.Id == id).Sum(item => item.Quantity);
         SelectQuantity(id, Math.Clamp(current + change, 1, 999));
     }
 
@@ -202,7 +178,7 @@ public partial class CheckoutView : UserControl
             return;
         var id = Guid.NewGuid();
         held.Add(new(id, DateTime.Now, cart.Select(item => item.Product).ToArray()) { SavedTotal = Total() });
-        saved[id] = new(cart.ToArray(), new Dictionary<int, decimal>(discounts), billDiscount, customerId);
+        saved[id] = new(cart.ToArray(), new Dictionary<int, decimal>(discounts), billDiscount, customerId, couponCodes.ToArray());
         Clear();
     }
 
@@ -225,6 +201,7 @@ public partial class CheckoutView : UserControl
                 discounts.Add(discount.Key, discount.Value);
             billDiscount = state.BillDiscount;
             customerId = state.CustomerId;
+            couponCodes.AddRange(state.Coupons);
         }
         else
         {
@@ -256,6 +233,7 @@ public partial class CheckoutView : UserControl
     {
         saleOperationId = Guid.NewGuid();
         cart.Clear();
+        couponCodes.Clear();
         discounts.Clear();
         billDiscount = 0;
         customerId = null;
@@ -287,7 +265,7 @@ public partial class CheckoutView : UserControl
             if (pricingError != null) { Ui.Notice("Cannot price this bill: " + pricingError); return; }
             if (previousPrice != PricingEngine.Signature(pricedBill)) { Ui.Notice("Offers or prices changed. Review the updated total and complete the sale again."); return; }
             foreach (var group in cart.GroupBy(line => line.Id))
-                if (!CanSetProductQuantity(group.First().Product, group.Count())) return;
+                if (!CanSetProductQuantity(group.First().Product, group.Sum(l => l.Quantity))) return;
             if (payment == "Cash" && (!decimal.TryParse(cashValue.Text, out var amount) || amount < Total()))
             {
                 Ui.Notice("Enter enough cash to cover the total.");
@@ -302,9 +280,9 @@ public partial class CheckoutView : UserControl
             try
             {
                 var items = string.Join(", ", cart.GroupBy(item => item.Id)
-                    .Select(line => $"{line.Count()} × {line.First().Product.Name}"));
+                    .Select(line => $"{line.Sum(l => l.Quantity):0.###} × {line.First().Product.Name}"));
                 StockSaleLine[] stockLines = cart.GroupBy(line => line.Product.Barcode)
-                    .Select(group => (Stock: InventoryFor(group.First().Product), Quantity: group.Count()))
+                    .Select(group => (Stock: InventoryFor(group.First().Product), Quantity: group.Sum(l => l.Quantity)))
                     .Where(line => line.Stock != null)
                     .Select(line => new StockSaleLine(line.Stock!.Id, line.Quantity)).ToArray();
                 customers.CompleteSale(customerId, Total(), items, cart.Count, stockLines, saleOperationId, inventoryTracking, paymentMethod: payment, pricing: pricedBill);
@@ -337,10 +315,10 @@ public partial class CheckoutView : UserControl
             return;
         }
 
-        var current = cart.Count(item => item.Id == id);
-        var value = AskNumber("Edit Quantity", current, 1, 999, whole: true);
+        var current = cart.Where(item => item.Id == id).Sum(item => item.Quantity);
+        var value = AskNumber("Edit Quantity", current, 0.001m, 999, whole: !QuantityRules.Fractional(InventoryFor(cart.First(l => l.Id == id).Product)?.Unit ?? "Piece"));
         if (value is decimal quantity)
-            SelectQuantity(id, (int)quantity);
+            SelectQuantity(id, quantity);
     }
 
     private void SetDiscount(bool item)

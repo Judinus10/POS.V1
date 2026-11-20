@@ -3,7 +3,7 @@ namespace Xpos.UI.Views;
 internal sealed record OfferProduct(string Name, string Barcode, string Sku, decimal Price, bool Active, ImageSource? Image)
 {
     public Guid Id { get; init; }
-    public int Stock { get; init; }
+    public decimal Stock { get; init; }
     public bool TrackInventory { get; init; }
     public override string ToString() => $"{Name} · LKR {Price:N2} · {(TrackInventory ? $"Stock: {Stock}" : "Not tracked")}";
 }
