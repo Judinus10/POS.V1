@@ -40,11 +40,11 @@ public sealed partial class OffersView
         private void UpdateVisibility()
         {
             if(!ready)return;var s=Scope;var basic=((FormType)type.SelectedItem).Scope==null;
-            target.IsEnabled=basic;selected.Visibility=s is OfferScope.Product or OfferScope.Quantity or OfferScope.Weight or OfferScope.Volume or OfferScope.BuyGet?Visibility.Visible:Visibility.Collapsed;
+            target.IsEnabled=basic;Show("Targets",s is OfferScope.Product or OfferScope.Quantity or OfferScope.Weight or OfferScope.Volume or OfferScope.BuyGet);Show("Categories",s==OfferScope.Category);
+            foreach(var label in sectionPanels[OfferFormSection.Products].Children.OfType<TextBlock>().Where(t=>t.Tag as string=="EntireBillHint"))label.Visibility=s is OfferScope.Cart or OfferScope.Coupon?Visibility.Visible:Visibility.Collapsed;selected.Visibility=s is OfferScope.Product or OfferScope.Quantity or OfferScope.Weight or OfferScope.Volume or OfferScope.BuyGet?Visibility.Visible:Visibility.Collapsed;
             categories.Visibility=s==OfferScope.Category?Visibility.Visible:Visibility.Collapsed;
             reward.Visibility=isAdvanced&&type.SelectedIndex>2?Visibility.Visible:Visibility.Collapsed;
-            startTime.Visibility=endTime.Visibility=useTimes.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
-            if(endTime.Parent is StackPanel dates)foreach(var t in dates.Children.OfType<TextBlock>())t.Visibility=endTime.Visibility;
+            Show("StartTime",useTimes.IsChecked==true);Show("EndTime",useTimes.IsChecked==true);
             Show("TransactionLimit",s is OfferScope.Bundle or OfferScope.BuyGet||original.TransactionLimit!=1);
             Show("MinQty",s is OfferScope.Quantity or OfferScope.Category||original.MinimumQuantity!=0);
             Show("Weight",s==OfferScope.Weight||original.MinimumWeightKg!=0);Show("Volume",s==OfferScope.Volume||original.MinimumVolumeL!=0);
@@ -54,11 +54,8 @@ public sealed partial class OffersView
             foreach(var section in new[]{purchase,discount,schedule,limits,eligibility})section.Visibility=isAdvanced?Visibility.Visible:Visibility.Collapsed;
             bundleSection.Visibility=isAdvanced&&(s==OfferScope.Bundle||bundle.Count>0)?Visibility.Visible:Visibility.Collapsed;
             couponSection.Visibility=isAdvanced&&(s==OfferScope.Coupon||original.Coupons.Length>0)?Visibility.Visible:Visibility.Collapsed;
-            purchase.IsExpanded=s is OfferScope.Quantity or OfferScope.Weight or OfferScope.Volume or OfferScope.BuyGet or OfferScope.Cart or OfferScope.Coupon;
-            bundleSection.IsExpanded=s==OfferScope.Bundle;couponSection.IsExpanded=s==OfferScope.Coupon;
-            discount.IsExpanded=type.SelectedIndex is 10 or 11||original.Tiers.Length>0;schedule.IsExpanded=type.SelectedIndex==11||original.Weekdays.Length>0||original.DailyStart.HasValue;
-            limits.IsExpanded=s==OfferScope.Coupon||original.TotalLimit>0||original.CustomerLimit>0||original.TransactionLimit!=1;
-            eligibility.IsExpanded=s is OfferScope.Customer or OfferScope.Payment||birthday.IsChecked==true;
+            sectionButtons[OfferFormSection.Rules].Visibility=isAdvanced||HasAdvancedSettings()?Visibility.Visible:Visibility.Collapsed;
+            if(activeSection==OfferFormSection.Rules&&!isAdvanced)Navigate(OfferFormSection.Details);
             fields["Value"].Caption.Text=Reward==RewardKind.BonusPoints?"Bonus Points *":Reward==RewardKind.Percentage?"Discount Value (%) *":"Discount Value (LKR) *";
             modeNotice.Text=!isAdvanced&&HasAdvancedSettings()?"Advanced settings are retained and will still apply. Choose Advanced Offer to review or change them.":isAdvanced?"Optional settings are grouped below. Blank fields mean no additional restriction.":"Choose products, categories or the whole bill, enter a discount and save.";
             foreach(var grid in Grids)grid.ArrangeFields();QueuePreview();

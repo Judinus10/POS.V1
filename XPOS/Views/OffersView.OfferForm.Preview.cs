@@ -9,11 +9,11 @@ public sealed partial class OffersView
     {
         private void UpdatePreview()
         {
-            if(!ready)return;foreach(var field in fields.Values)field.SetError(null);previewBody.Children.Clear();previewBody.Children.Add(previewSummary);
+            if(!ready)return;previewBody.Children.Clear();previewBody.Children.Add(previewSummary);
             try
             {
-                var offer=Draft();var errors=Validate(offer);
-                if(errors.Count>0){foreach(var error in errors)if(fields.TryGetValue(error.Key,out var field))field.SetError(error.Value);previewSummary.Text="Complete the offer to see its price.";Help(previewBody,string.Join(" ",errors.Values.Take(2)));return;}
+                var offer=Capture();
+                if(offer==null||currentErrors.Count>0){previewSummary.Text="Your offer preview will appear here.";Help(previewBody,"Enter the offer details and choose eligible items to see an example.");return;}
                 var rule=PromotionRules.For(offer);var example=SampleCart(offer);
                 var now=DateTimeOffset.UtcNow;var at=now>=offer.Starts&&now<offer.Ends?now:offer.Starts;
                 var customer=customers.Customers.FirstOrDefault(c=>rule.Customers.Contains(c.Id)||rule.Groups.Any(g=>g.Members.Contains(c.Id)));
@@ -30,7 +30,8 @@ public sealed partial class OffersView
                 foreach(var line in quote.Lines.Take(1))
                 {
                     Help(previewBody,$"{line.Name}"+(line.Quantity==1?"":$" · {line.Quantity:0.###} {line.Unit}"));
-                    Help(previewBody,$"Original: LKR {line.OriginalUnitPrice*line.Quantity:N2} · Discount: LKR {line.DiscountAmount:N2}");
+                    var originalPrice=Text($"Original Price: LKR {line.OriginalUnitPrice*line.Quantity:N2}",12,color:Muted);originalPrice.TextDecorations=TextDecorations.Strikethrough;previewBody.Children.Add(originalPrice);
+                    Help(previewBody,$"Discount: {(rule.Reward==RewardKind.Percentage?$"{offer.Value:0.##}% — ":"")}LKR {line.DiscountAmount:N2}");
                     var final=Text($"Offer Price: LKR {line.FinalLineTotal:N2}",15,true,Green);previewBody.Children.Add(final);
                 }
                 if(quote.Lines.Length>1)
@@ -45,7 +46,7 @@ public sealed partial class OffersView
                 if(conflicts.Length>0)Help(previewBody,"Other offers may compete: "+string.Join(", ",conflicts.Take(3).Select(o=>o.Name))+". Checkout uses the existing best-benefit and stacking rules.");
                 if(!isAdvanced&&HasAdvancedSettings())modeNotice.Text="Advanced settings are retained and still apply. Choose Advanced Offer to review them.";
             }
-            catch(Exception error){previewSummary.Text="Preview unavailable";Help(previewBody,error.Message);}
+            catch(Exception){previewSummary.Text="Preview not available for this example.";Help(previewBody,"Review the offer settings to calculate an example.");}
         }
         private PricingInput[] SampleCart(Promotion offer)
         {
