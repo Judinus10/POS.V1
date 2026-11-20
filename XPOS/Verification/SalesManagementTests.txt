@@ -1,0 +1,39 @@
+PASS Original allocated cents
+PASS Restore original deducted stock
+PASS Duplicate submission idempotent
+PASS Operation payload conflict
+PASS Partial status
+PASS Over return blocked
+PASS Zero quantity blocked
+PASS Negative quantity blocked
+PASS Fractional pieces blocked
+PASS Stale revision blocked
+PASS Full return exact cents
+PASS Full status and actual payments
+PASS Original sale immutable
+PASS Summary net after full refund
+PASS Pending is not paid
+PASS External confirmation required
+PASS Settlement idempotency
+PASS Card refund excluded from cash
+PASS Second settlement blocked
+PASS Restock without original deduction blocked
+PASS Failed return rolls back
+PASS Business cashier blocked
+PASS Unverified branch blocked
+PASS Cross branch blocked
+PASS Other requires reason detail
+PASS External reference required
+PASS Unsellable never adds sellable stock
+PASS SKU search snapshot
+PASS Report signed return activity
+PASS Older sale refund uses processing date
+PASS Date preset inclusive
+PASS Checkout saves historical customer/product/payment metadata
+PASS Return reverses earned points without rewriting purchase
+PASS Voided sale cannot return
+PASS Fractional saved weighted unit valid
+PASS Concurrent last quantities accepted once
+PASS Concurrent return stock/payment consistency
+PASS Fresh process persistence
+38 checks passed

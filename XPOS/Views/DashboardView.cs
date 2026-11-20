@@ -53,6 +53,7 @@ public partial class DashboardView : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        RefreshActualSales();
         UpdateLayoutForWidth();
         var held = checkout.HeldBills.ToArray();
         HeldList.ItemsSource = held;
@@ -177,7 +178,7 @@ public partial class DashboardView : UserControl
             return;
 
         var query = ReceiptSearch.Text.Trim();
-        var matches = PreviewReceipts.Where(sale => sale.Receipt.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var matches = (actualReceipts ?? PreviewReceipts).Where(sale => sale.Receipt.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
         RecentSales.ItemsSource = matches;
         NoReceipts.Visibility = matches.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateReceiptRowHeight();

@@ -50,7 +50,7 @@ public partial class MainWindow : Window
                     PageName.Text = title;
             }, openMessaging)),
             new("Offers", DashboardIcons.Tag, new OffersView(() => products.OfferProducts)),
-            new("Sales History", DashboardIcons.Receipt, new SalesView()),
+            new("Sales History", DashboardIcons.Receipt, new SalesView(plan,isAdministrator)),
             new("Reports", DashboardIcons.Report, new ReportsView()),
             new("Finance", DashboardIcons.Coins, new FinanceView()),
             new("Settings", DashboardIcons.Settings, new SettingsView(customers))
@@ -58,7 +58,7 @@ public partial class MainWindow : Window
         if (messaging != null)
             pages.Insert(pages.Count - 1, new NavigationPage("Administration", DashboardIcons.Settings, messaging));
         Navigation.ItemsSource = pages;
-        OpenPage("Checkout");
+        Navigation.SelectedIndex = 0;
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.F2)

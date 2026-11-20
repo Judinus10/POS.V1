@@ -1,0 +1,56 @@
+using Xpos.UI.Models;
+using System.Text.Json;
+if(!LocalPosStore.DirectoryPath.StartsWith("/tmp/xpos-sales-tests/"))throw new Exception("Isolated directory required");
+int passed=0;void Check(bool ok,string name){if(!ok)throw new Exception(name);Console.WriteLine("PASS "+name);passed++;}
+void Reject(Action a,string n){try{a();}catch(InvalidOperationException){Check(true,n);return;}throw new Exception("Expected rejection: "+n);}
+var product=Guid.NewGuid();var saleId=Guid.NewGuid();var now=DateTimeOffset.UtcNow;
+var catalog=new ProductCatalog([new("Milk","123","SKU1","Dairy","Piece",50,100,10,true){Id=product}],[]);
+var quote=PricingEngine.Quote([new(1,product,"123","Milk","Dairy",3,100)],1,catalog,new([],TimeZoneInfo.Local.Id),now);
+var sale=new CompletedReceipt(1,saleId,now,null,"Cash","Operator",quote){Products=[new(1,"123","SKU1")]};
+void Seed(bool stock=true){LocalPosStore.Update(d=>{d.Set("products",stock?catalog with{Products=[catalog.Products[0] with{Stock=7}],Movements=[InventoryCatalog.Movement(catalog.Products[0],"Sale",7,"Sale",sale.Code,"Operator",saleId)]}:catalog);d.Set("receipts",new[]{sale});d.Set("sales-management",new SalesManagementData());d.Set("customers",new CustomerData([],[],100,1249));return true;});}
+var access=new SalesAccess(PosPlan.Starter,"Operator");
+ReturnRequest Request(decimal qty=1,StockDisposition stock=StockDisposition.DoNotRestock,string method="Cash",RefundHandling handling=RefundHandling.CashPaid)=>new(Guid.NewGuid(),saleId,[new(1,qty,stock)],"Wrong Product","",method,handling,"",SalesManagementStore.Read().Management.Revision);
+if(args.FirstOrDefault()=="restart"){var loaded=SalesManagementStore.Read();Check(loaded.Management.Returns.Length==1&&loaded.Management.Payments.Length==1,"Restart return/payment persistence");return;}
+if(args.FirstOrDefault()=="race"){try{var target=SalesManagementStore.Read().Receipts.Single();SalesManagementStore.Process(new(Guid.NewGuid(),target.OperationId,[new(1,3,StockDisposition.Sellable)],"Wrong Product","","Cash",RefundHandling.CashPaid,"",0),access);return;}catch(InvalidOperationException){Environment.ExitCode=4;return;}}
+Seed();var original=JsonSerializer.Serialize(SalesManagementStore.Read().Receipts);
+var request=Request(stock:StockDisposition.Sellable);var first=SalesManagementStore.Process(request,access);Check(first.Amount==99.67m,"Original allocated cents");
+Check(LocalPosStore.Read("products",()=>catalog).Products[0].Stock==8,"Restore original deducted stock");
+Check(SalesManagementStore.Process(request,access).Id==first.Id&&SalesManagementStore.Read().Management.Returns.Length==1,"Duplicate submission idempotent");
+Reject(()=>SalesManagementStore.Process(request with{Note="Changed"},access),"Operation payload conflict");
+Check(SalesManagementStore.Read().Status(sale)=="Partially Returned","Partial status");
+Reject(()=>SalesManagementStore.Process(Request(3),access),"Over return blocked");
+Reject(()=>SalesManagementStore.Process(Request(0),access),"Zero quantity blocked");
+Reject(()=>SalesManagementStore.Process(Request(-1),access),"Negative quantity blocked");
+Reject(()=>SalesManagementStore.Process(Request(.5m),access),"Fractional pieces blocked");
+Reject(()=>SalesManagementStore.Process(Request() with{ExpectedRevision=0},access),"Stale revision blocked");
+var second=SalesManagementStore.Process(Request(2),access);Check(first.Amount+second.Amount==299,"Full return exact cents");
+var state=SalesManagementStore.Read();Check(state.Status(sale)=="Fully Returned"&&state.Refunded(saleId)==299,"Full status and actual payments");
+Check(JsonSerializer.Serialize(state.Receipts)==original,"Original sale immutable");
+Check(SalesReporting.Metrics(state,state.Receipts,now.Date,now.Date).Net==0,"Summary net after full refund");
+Seed();var pending=SalesManagementStore.Process(Request(method:"Card",handling:RefundHandling.Pending),access);state=SalesManagementStore.Read();Check(state.Pending(saleId)==99.67m&&state.Refunded(saleId)==0,"Pending is not paid");
+Reject(()=>SalesManagementStore.SettlePending(pending.Id,Guid.NewGuid(),"ref",false,access),"External confirmation required");
+var payOp=Guid.NewGuid();var payment=SalesManagementStore.SettlePending(pending.Id,payOp,"terminal-1",true,access);Check(SalesManagementStore.SettlePending(pending.Id,payOp,"terminal-1",true,access).Id==payment.Id,"Settlement idempotency");
+Check(SalesReporting.CashRefunds(SalesManagementStore.Read(),now.Date)==0,"Card refund excluded from cash");
+Reject(()=>SalesManagementStore.SettlePending(pending.Id,Guid.NewGuid(),"terminal-2",true,access),"Second settlement blocked");
+Seed(false);var before=JsonSerializer.Serialize(SalesManagementStore.Read());Reject(()=>SalesManagementStore.Process(Request(stock:StockDisposition.Sellable),access),"Restock without original deduction blocked");Check(JsonSerializer.Serialize(SalesManagementStore.Read())==before,"Failed return rolls back");
+Reject(()=>SalesManagementStore.Process(Request(),new(PosPlan.Business,"Cashier")),"Business cashier blocked");
+Reject(()=>SalesManagementStore.Process(Request(),new(PosPlan.Advanced,"Manager",true)),"Unverified branch blocked");
+Reject(()=>SalesManagementStore.Process(Request(),new(PosPlan.Starter,"Operator",false,"other")),"Cross branch blocked");
+Reject(()=>SalesManagementStore.Process(Request() with{Reason="Other"},access),"Other requires reason detail");
+Reject(()=>SalesManagementStore.Process(Request(method:"Card",handling:RefundHandling.ExternalConfirmed),access),"External reference required");
+var r=SalesManagementStore.Process(Request(stock:StockDisposition.Unsellable),new(PosPlan.Business,"Manager",true));Check(!r.Lines[0].Restocked&&LocalPosStore.Read("products",()=>catalog).Products[0].Stock==10,"Unsellable never adds sellable stock");
+state=SalesManagementStore.Read();Check(SalesReporting.Matches(state,sale,"SKU1","All Payments","All Statuses"),"SKU search snapshot");Check(SalesReporting.ActivityLines(state,state.Receipts,now.Date,now.Date).Sum(l=>l.Net)==199.33m,"Report signed return activity");
+var old=sale with{At=now.AddDays(-5)};state=state with{Receipts=[old]};var metric=SalesReporting.Metrics(state,state.Receipts,now.Date,now.Date);Check(metric.Gross==0&&metric.Refunds==99.67m&&metric.Net==-99.67m,"Older sale refund uses processing date");
+Check(SalesReporting.Range("Last 7 Days",now.Date).From==now.Date.AddDays(-6),"Date preset inclusive");
+Seed();var person=Guid.NewGuid();LocalPosStore.Update(d=>{d.Set("customers",new CustomerData([new(person,"Customer Name","0771234567","","",false)],[],100,1249));d.Set("receipts",Array.Empty<CompletedReceipt>());d.Set("promotions",new PromotionCatalog([],TimeZoneInfo.Local.Id));return true;});
+var newOperation=Guid.NewGuid();new CustomerStore().CompleteSale(person,299,"Milk",3,[new(product,3)],newOperation,true,"Cash",quote,500);
+var savedSale=SalesManagementStore.Read().Receipts.Single();Check(savedSale.CashReceived==500&&savedSale.ChangeGiven==201&&savedSale.CustomerName=="Customer Name"&&savedSale.Products.Single().Sku=="SKU1","Checkout saves historical customer/product/payment metadata");
+SalesManagementStore.Process(new(Guid.NewGuid(),savedSale.OperationId,[new(1,3,StockDisposition.Sellable)],"Wrong Product","","Cash",RefundHandling.CashPaid,"",0),access);var returnedCustomer=SalesManagementStore.Read().Customers;Check(returnedCustomer.Purchases.Single().Points==2&&returnedCustomer.LoyaltyHistory.Any(l=>l.Operation=="Return adjustment"&&l.Change==-2),"Return reverses earned points without rewriting purchase");
+Seed();var oldState=SalesManagementStore.Read();LocalPosStore.Update(d=>{d.Set("receipts",new[]{sale with{Voided=true}});return true;});Reject(()=>SalesManagementStore.Process(Request(),access),"Voided sale cannot return");
+Seed();var weighted=quote with{Lines=quote.Lines.Select(l=>l with{Unit="Kg"}).ToArray()};var weightedSale=sale with{Pricing=weighted};Check(SalesManagementStore.Quote(new([weightedSale],new(),new([],[],100,1249)),weightedSale,[new(1,.25m,StockDisposition.DoNotRestock)],access).Single().Quantity==.25m,"Fractional saved weighted unit valid");
+var launch=Environment.ProcessPath!;// dotnet run uses an apphost; apphost already knows its assembly.
+System.Diagnostics.Process RunChild(string mode){var info=new System.Diagnostics.ProcessStartInfo(launch){RedirectStandardOutput=true,RedirectStandardError=true};if(Path.GetFileNameWithoutExtension(launch)=="dotnet")info.ArgumentList.Add(typeof(SalesManagementStore).Assembly.Location);info.ArgumentList.Add(mode);return System.Diagnostics.Process.Start(info)!;}
+using(var one=RunChild("race"))using(var two=RunChild("race")){one.WaitForExit();two.WaitForExit();Check(new[]{one.ExitCode,two.ExitCode}.Order().SequenceEqual(new[]{0,4}),"Concurrent last quantities accepted once");}
+state=SalesManagementStore.Read();Check(state.Management.Returns.Length==1&&state.Management.Payments.Length==1&&LocalPosStore.Read("products",()=>catalog).Products[0].Stock==10,"Concurrent return stock/payment consistency");
+using(var restarted=RunChild("restart")){restarted.WaitForExit();Check(restarted.ExitCode==0,"Fresh process persistence");}
+Console.WriteLine($"{passed} checks passed");

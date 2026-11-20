@@ -32,5 +32,14 @@ public record SaleQuote(PricingInput[] Inputs, decimal RequestedBillDiscount, Pr
 public record CompletedReceipt(int Number, Guid OperationId, DateTimeOffset At, Guid? CustomerId, string Payment,
     string Operator, SaleQuote Pricing)
 {
+    public string BranchId { get; init; } = "local";
+    public string? CustomerName { get; init; }
+    public string? CustomerPhone { get; init; }
+    public SaleProductSnapshot[] Products { get; init; } = [];
+    public SalePaymentSnapshot[] Payments { get; init; } = [];
+    public decimal? CashReceived { get; init; }
+    public decimal? ChangeGiven { get; init; }
+    public decimal Tax { get; init; }
+    public bool Voided { get; init; }
     public string Code => $"RCP-{Number:D6}";
 }

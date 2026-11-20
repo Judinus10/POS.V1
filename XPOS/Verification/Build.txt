@@ -1,0 +1,10 @@
+/workspace/scratch/d61f2355264f/build/pos/Views/SettingsView.Layout.cs(460,42): warning CS0108: 'SettingsView.Template(string)' hides inherited member 'Control.Template'. Use the new keyword if hiding was intended. [/workspace/scratch/d61f2355264f/build/pos/Xpos.UI.csproj]
+  Xpos.UI -> /workspace/scratch/d61f2355264f/build/pos/bin/Debug/net10.0-windows/Xpos.UI.dll
+
+Build succeeded.
+
+/workspace/scratch/d61f2355264f/build/pos/Views/SettingsView.Layout.cs(460,42): warning CS0108: 'SettingsView.Template(string)' hides inherited member 'Control.Template'. Use the new keyword if hiding was intended. [/workspace/scratch/d61f2355264f/build/pos/Xpos.UI.csproj]
+    1 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:04.84

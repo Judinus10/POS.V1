@@ -15,7 +15,8 @@ public sealed partial class ReportsView : UserControl
 {
     private record Payment(string Name, int Count, decimal Net, decimal Discount, decimal Refund, string Color)
     {
-        public decimal Gross => Net + Discount + Refund;
+        public bool FinalSaleBasis {get;init;}
+        public decimal Gross => Net + Refund + (FinalSaleBasis ? 0 : Discount);
     }
     private static readonly Payment[] PreviewPayments =
     [
@@ -141,6 +142,7 @@ public sealed partial class ReportsView : UserControl
 
     private void Refresh()
     {
+        
         var net = report.Sum(row => row.Net);
         cards.Children.Clear();
         var metrics = new[]
@@ -191,7 +193,7 @@ public sealed partial class ReportsView : UserControl
         var list = new StackPanel();
         list.Children.Add(TableRow([1, 1], ["Description", "Amount (LKR)"], header: true));
         list.Children.Add(TableRow([1, 1], ["Gross Sales", Number(gross)]));
-        list.Children.Add(TableRow([1, 1], ["Total Discounts", $"- {Number(discount)}"], debit: true));
+        list.Children.Add(TableRow([1, 1], [actualReport?"Discounts (already included)":"Total Discounts", $"{(actualReport?"":"- ")}{Number(discount)}"], debit: true));
         list.Children.Add(TableRow([1, 1], ["Total Refunds", $"- {Number(refund)}"], debit: true));
         list.Children.Add(TableRow([1, 1], ["Net Sales", Money(net)], highlight: true));
 

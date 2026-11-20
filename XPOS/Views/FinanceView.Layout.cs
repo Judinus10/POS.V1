@@ -198,7 +198,7 @@ public sealed partial class FinanceView
             var (title, amount, glyph, background, accent) = metrics[index];
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             stack.Children.Add(Text(title, 14));
-            stack.Children.Add(Text(Money(amount), 21, true));
+            stack.Children.Add(Text(actualLedger!=null&&index==0?"Not recorded":Money(amount), 21, true));
             var card = new DockPanel();
             var tint = Paint(accent);
             tint.Opacity = .06;
@@ -244,7 +244,7 @@ public sealed partial class FinanceView
         }
 
         rows.Children.Clear();
-        var day = entries.Where(item => item.At.Date == date).OrderBy(item => item.At).ToArray();
+        var day = LedgerEntries().Where(item => item.At.Date == date).OrderBy(item => item.At).ToArray();
         var visible = 0;
         for (var index = 0; index < day.Length; index++)
         {
@@ -283,11 +283,11 @@ public sealed partial class FinanceView
     private void RenderSummary(Drawer totals)
     {
         summary.Children.Clear();
-        AddSummary("Opening Cash", Money(totals.Opening));
+        AddSummary("Opening Cash", actualLedger==null?Money(totals.Opening):"Not recorded");
         AddSummary("Cash Sales (Today)", Money(totals.Sales));
         AddSummary("Cash In (Added)", SignedMoney(totals.In), Green);
         AddSummary("Cash Out / Expenses", SignedMoney(-totals.Out), Red);
-        AddSummary("Expected Cash", Money(totals.Expected), Green, true);
+        AddSummary(actualLedger==null?"Expected Cash":"Net cash (excludes opening)", Money(totals.Expected), Green, true);
     }
 
     private void AddSummary(string title, string amount, Brush? color = null, bool highlighted = false)

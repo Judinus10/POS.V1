@@ -1,3 +1,4 @@
+using Xpos.UI.Models;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -16,18 +17,20 @@ public sealed partial class ReportsView
         panel.Children.Add(Heading("Sales Trend", TrendIcon, 18));
         var canvas = new Canvas { Width = 540, Height = 172 };
         const double left = 56, top = 12, width = 467, height = 125;
-        var buckets = actualReport ? Enumerable.Range(0, 10).Select(i => completed.Where(r => r.At.Hour * 10 / 24 == i).Sum(r => r.Pricing.Total)).ToArray() : [];
+        var activity=actualReport&&salesLedger!=null?SalesReporting.ActivityLines(salesLedger,reportScope,start,end):[];
+        var buckets = actualReport ? Enumerable.Range(0, 10).Select(i => activity.Where(r => r.At.Hour * 10 / 24 == i).Sum(r => r.Net)).ToArray() : [];
         var axisMaximum = actualReport ? Math.Max(1m, buckets.DefaultIfEmpty(0).Max()) : 8000m;
+        var axisMinimum=actualReport?Math.Min(0,buckets.DefaultIfEmpty(0).Min()):0;var axisRange=axisMaximum-axisMinimum;
         for (var row = 0; row <= 4; row++)
         {
             var y = top + row * height / 4;
             ShapeLine(canvas, left, y, left + width, y, row == 4 ? Paint("#C6CCD4") : LineBrush);
-            var label = Text((axisMaximum * (4 - row) / 4).ToString("N0"), 11);
+            var label = Text((axisMinimum + axisRange * (4 - row) / 4).ToString("N0"), 11);
             label.Width = 45;
             label.TextAlignment = TextAlignment.Right;
             Plot(canvas, label, 0, y - 8);
         }
-        var baseline = top + height;
+        var baseline = top + (double)(axisMaximum/axisRange)*height;
         double[] samples = [1900, 3000, 3330, 5300, 3800, 4020, 3000, 3650, 5350, 4150];
         var values = samples.Select((sample, index) =>
         {
@@ -37,10 +40,10 @@ public sealed partial class ReportsView
             label.Width = 48;
             label.TextAlignment = TextAlignment.Center;
             Plot(canvas, label, x - 24, baseline + 7);
-            return new Point(x, baseline - (actualReport ? (double)(buckets[index] / axisMaximum) : sample * (double)(net / 24320m) / 8000) * height);
+            return new Point(x, baseline - (actualReport ? (double)(buckets[index] / axisRange) : sample * (double)(net / 24320m) / 8000) * height);
         }).ToArray();
 
-        if (net > 0)
+        if (net != 0||actualReport&&buckets.Any(b=>b!=0))
         {
             var fill = new Polygon
             {
@@ -73,7 +76,7 @@ public sealed partial class ReportsView
         {
             Plot(canvas, new Ellipse { Width = 142, Height = 142, Stroke = LineBrush, StrokeThickness = 23 }, 19, 19);
         }
-        foreach (var row in report.Where(row => row.Net > 0))
+        foreach (var row in report.Where(row => row.Net > 0 && net>0 && report.All(p=>p.Net>=0)))
         {
             var sweep = (double)(row.Net / net) * 360;
             if (sweep >= 359.999)

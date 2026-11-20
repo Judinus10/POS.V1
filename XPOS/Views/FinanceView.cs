@@ -47,7 +47,7 @@ public sealed partial class FinanceView : UserControl
         closeButton = FinanceButton("Close Day (F10)", CloseDay, Tick, primary: true);
         Content = Build();
         Focusable = true;
-        Loaded += (_, _) => Focus();
+        Loaded += (_, _) => { RefreshActualLedger();if(actualLedger!=null&&!actualDateSet){actualDateSet=true;ChooseDate(Xpos.UI.Models.SalesReporting.Today);}else Refresh();Focus(); };
         counted.TextChanged += (_, _) =>
         {
             countedByDate[date] = counted.Text;
@@ -73,7 +73,8 @@ public sealed partial class FinanceView : UserControl
 
     private Drawer DayTotals()
     {
-        var movements = entries.Where(item => item.At.Date == date).ToArray();
+        var movements = LedgerEntries().Where(item => item.At.Date == date).ToArray();
+        if(actualLedger!=null)return new(0,movements.Where(e=>e.Type==Sale).Sum(e=>e.Amount),movements.Where(e=>e.Type==CashIn).Sum(e=>e.Amount),-movements.Where(e=>e.Type is Expense or CashOut).Sum(e=>e.Amount));
         // Keep the drawer snapshot in the reference independent of its illustrative receipt list.
         return new(date == PreviewDay ? 10000 : 0, date == PreviewDay ? 12450 : 0,
             movements.Where(item => item.Type == CashIn).Sum(item => item.Amount),
@@ -112,6 +113,7 @@ public sealed partial class FinanceView : UserControl
 
     private void CloseDay()
     {
+        if(actualLedger!=null){Ui.Notice("Real drawer opening balances and closing persistence are not connected. Recorded cash sales and refunds are shown, but a reliable day close is not available yet.");return;}
         if (closed.ContainsKey(date))
             return;
         if (!TryAmount(counted.Text, out var amount))
@@ -132,6 +134,7 @@ public sealed partial class FinanceView : UserControl
 
     private void Refresh()
     {
+        RefreshActualLedger();
         var totals = DayTotals();
         RenderCards(totals);
         RenderTransactions();
@@ -139,7 +142,7 @@ public sealed partial class FinanceView : UserControl
         var isClosed = closed.ContainsKey(date);
         counted.IsReadOnly = isClosed;
         closeButton.IsEnabled = !isClosed;
-        closingTitle.Text = isClosed ? "Day Closed" : "Closing";
+        closingTitle.Text = actualLedger!=null?"Recorded Cash · Opening Float Not Connected":isClosed ? "Day Closed" : "Closing";
         foreach (var action in movementActions)
             action.IsEnabled = !isClosed;
         UpdateDifference();
@@ -147,6 +150,7 @@ public sealed partial class FinanceView : UserControl
 
     private void UpdateDifference()
     {
+        if(actualLedger!=null){difference.Text="Unavailable: opening float not recorded";difference.Foreground=Ink;differenceRow.Background=Neutral;return;}
         if (!TryAmount(counted.Text, out var amount))
         {
             difference.Text = "—";

@@ -106,7 +106,7 @@ public sealed partial class CustomerStore
         { MessageDrafts = [.. current.MessageDrafts, new CustomerMessageDraft(DateTime.Now, channel, recipient)] });
 
     public int CompleteSale(Guid? customer, decimal total, string items, int? itemCount = null,
-        IReadOnlyList<StockSaleLine>? stockLines = null, Guid? operationId = null, bool applyInventory = true, string? paymentMethod = null, SaleQuote? pricing = null)
+        IReadOnlyList<StockSaleLine>? stockLines = null, Guid? operationId = null, bool applyInventory = true, string? paymentMethod = null, SaleQuote? pricing = null, decimal? cashReceived = null)
     {
         EnsureLoaded();
         if (total < 0) throw new InvalidOperationException("Sale total cannot be negative.");
@@ -114,6 +114,7 @@ public sealed partial class CustomerStore
         var lines = stockLines?.OrderBy(line => line.ProductId).ToArray() ?? [];
         var payload = pricing != null ? JsonSerializer.Serialize(new { customer, total, items, itemCount, lines, applyInventory, paymentMethod, pricing }) : paymentMethod == null ? JsonSerializer.Serialize(new { customer, total, items, itemCount, lines, applyInventory }) :
             JsonSerializer.Serialize(new { customer, total, items, itemCount, lines, applyInventory, paymentMethod });
+        if(cashReceived.HasValue)payload=JsonSerializer.Serialize(new{payload,cashReceived});
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(payload)));
         var result = LocalPosStore.Update(document =>
         {
@@ -150,6 +151,14 @@ public sealed partial class CustomerStore
                 if (expectedStock.Count != actualStock.Count || expectedStock.Any(p => !actualStock.TryGetValue(p.Key, out var qty) || qty != p.Value))
                     throw new InvalidOperationException("Product quantities do not match the priced bill.");
                 PromotionStore.Commit(document, pricing, total, paymentMethod ?? "Other", receipt, operation, customer);
+            }
+            if(pricing!=null)
+            {
+                var receipts=document.Get("receipts",()=>Array.Empty<CompletedReceipt>());var profile=current.Customers.FirstOrDefault(c=>c.Id==customer);var productData=document.Get("products",()=>new ProductCatalog([],[]));
+                if(cashReceived.HasValue&&(paymentMethod!="Cash"||cashReceived<total))throw new InvalidOperationException("Cash received is invalid.");
+                document.Set("receipts",receipts.Select(r=>r.OperationId==operation?r with{CustomerName=profile?.Name,CustomerPhone=profile?.Phone,
+                    Products=pricing.Lines.Select(l=>new SaleProductSnapshot(l.Key,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Barcode??l.Barcode,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Sku??"")).ToArray(),
+                    Payments=[new SalePaymentSnapshot(paymentMethod??"Other",total)],CashReceived=cashReceived,ChangeGiven=cashReceived.HasValue?cashReceived-total:null}:r).ToArray());
             }
             InventoryCatalog.ApplySale(document, lines, $"RCP-{receipt:D6}", InventoryCatalog.CurrentOperator, operation, applyInventory);
             var updated = current with { Purchases = purchases, LoyaltyHistory = loyalty, NextReceipt = checked(receipt + 1),
