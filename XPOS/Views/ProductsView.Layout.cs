@@ -117,6 +117,8 @@ public partial class ProductsView
         AutomationProperties.SetName(stockFilter, "Filter by stock availability");
         Place(filters, FilterField(stockFilter, DashboardIcons.Box), 3);
 
+        DockPanel.SetDock(barcodeBulk, Dock.Top);
+        root.Children.Add(barcodeBulk);
         var bottom = new DockPanel { Margin = new Thickness(4, 12, 0, 6) };
         DockPanel.SetDock(bottom, Dock.Bottom);
         root.Children.Add(bottom);
@@ -256,6 +258,7 @@ public partial class ProductsView
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
+        MenuAction("Print Barcode", () => PrintProductLabels([entry]));
         MenuAction("View Product Details", () => ShowProductDetails(entry));
         MenuAction("Adjust Stock", () => AdjustStock(entry));
         MenuAction("Stock History", () => ShowStockHistory(entry));

@@ -13,6 +13,7 @@
     <Resource Include="Assets/ProductsReference.png" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
   </ItemGroup>
 </Project>

@@ -77,6 +77,14 @@ public partial class ProductsView
                 var current = document.Get("products", () => new ProductCatalog(entries.ToArray(), extraCategories.ToArray()));
                 if (current.Revision != catalogRevision)
                     throw new InvalidOperationException("The catalog changed. Close this dialog and reopen Products before saving again.");
+                foreach (var group in next.Where(item => item.Barcode.Length > 0).GroupBy(item => item.Barcode.Trim(), StringComparer.OrdinalIgnoreCase))
+                    if (group.Count() > 1) throw new InvalidOperationException("A barcode is already assigned to another product.");
+                foreach (var item in next)
+                {
+                    var previous = current.Products.FirstOrDefault(p => p.Id == item.Id);
+                    if ((previous == null || previous.Barcode != item.Barcode) && ProductBarcodes.Validate(item.Barcode) is string error)
+                        throw new InvalidOperationException(error);
+                }
                 var existingIds = current.Products.Select(item => item.Id).ToHashSet();
                 var opening = next.Where(item => !existingIds.Contains(item.Id) && item.TrackInventory && item.Stock > 0)
                     .Select(item => InventoryCatalog.Movement(item with { Stock = 0 }, "Stock In", item.Stock,

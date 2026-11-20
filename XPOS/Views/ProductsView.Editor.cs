@@ -56,7 +56,25 @@ public partial class ProductsView
         var unitNames = GroceryUnits.Concat(entries.Select(item => item.Unit)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var unit = new ComboBox { ItemsSource = unitNames, SelectedItem = existing == null ? "Piece" : CanonicalUnit(existing.Unit) };
         Field("name", "Product Name *", name);
-        Field("barcode", "Barcode (optional)", barcode);
+        var barcodePanel = Field("barcode", "Barcode (optional)", barcode);
+        var barcodePreview = new Image { Height = 65, Stretch = Stretch.Uniform, Margin = new Thickness(0, 6, 0, 0) };
+        barcodePanel.Children.Add(ActionButton("Generate Barcode", () =>
+        {
+            if (barcode.Text.Length > 0 && MessageBox.Show(Window.GetWindow(barcode), "Replace the current barcode? Changes are saved only with Save Product.",
+                "Generate Barcode", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            try { barcode.Text = ProductBarcodes.Generate(InventoryCatalog.Read().Products.Select(p => p.Barcode)); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+            { errors["barcode"].Text = error.Message; errors["barcode"].Visibility = Visibility.Visible; }
+        }));
+        barcodePanel.Children.Add(barcodePreview);
+        barcode.TextChanged += (_, _) =>
+        {
+            try { barcodePreview.Source = BarcodeArtwork(barcode.Text.Trim()); }
+            catch (ArgumentException) { barcodePreview.Source = null; }
+        };
+        try { barcodePreview.Source = BarcodeArtwork(barcode.Text.Trim()); } catch (ArgumentException) { }
+        // A USB scanner behaves as a keyboard. Enter must not submit the entire product dialog.
+        barcode.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { e.Handled = true; sku.Focus(); } };
         Field("sku", "SKU (optional)", sku);
         var categoryPanel = Field("category", "Category *", group);
         var addCategory = ActionButton("Add New Category", () =>
@@ -173,6 +191,7 @@ public partial class ProductsView
             var others = entries.Where(item => !editing || item.Id != existing!.Id).ToArray();
             if (string.IsNullOrWhiteSpace(name.Text)) Error("name", "Enter a product name.");
             if (code.Length > 0 && others.Any(item => string.Equals(item.Barcode, code, StringComparison.OrdinalIgnoreCase))) Error("barcode", "This barcode is already assigned to a product.");
+            if ((!editing || code != existing!.Barcode) && ProductBarcodes.Validate(code) is string barcodeError) Error("barcode", barcodeError);
             if (itemSku.Length > 0 && others.Any(item => string.Equals(item.Sku, itemSku, StringComparison.OrdinalIgnoreCase))) Error("sku", "This SKU is already assigned to a product.");
             if (group.SelectedItem is not string category || !stagedCategories.Contains(category)) Error("category", "Select a category.");
             if (unit.SelectedItem is not string chosenUnit || !unitNames.Contains(chosenUnit)) Error("unit", "Select a unit.");
@@ -182,6 +201,9 @@ public partial class ProductsView
             if (!int.TryParse(minimum.Text, out var parsedMinimum) || parsedMinimum < 0) Error("minimum", "Enter a non-negative whole number.");
             var invalid = errors.FirstOrDefault(pair => pair.Value.Visibility == Visibility.Visible);
             if (invalid.Value != null) { controls[invalid.Key].BringIntoView(); controls[invalid.Key].Focus(); return false; }
+            if (editing && code != existing!.Barcode && MessageBox.Show(Window.GetWindow(barcode),
+                "Save the changed barcode? Existing printed labels will no longer identify this product.", "Change Barcode",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
             var previousImagePath = imagePath;
             string? createdImage = null;
             var committed = false;

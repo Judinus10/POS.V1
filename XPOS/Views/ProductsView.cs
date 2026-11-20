@@ -77,6 +77,7 @@ public partial class ProductsView : UserControl
 
     private void Refresh()
     {
+        RefreshBarcodeToolbar();
         counts[0].Text = entries.Count.ToString("N0");
         counts[1].Text = entries.Count(item => item.Active).ToString("N0");
         counts[2].Text = entries.Count(item => !item.Active).ToString("N0");
