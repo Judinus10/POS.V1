@@ -31,10 +31,10 @@ public partial class ProductsView
         overview.Children.Add(info);
         panel.Children.Add(overview);
         var operation = new ComboBox { ItemsSource = new[] { "Stock In", "Stock Out", "Stock Correction" }, SelectedIndex = 0, MinHeight = 37 };
-        var quantity = new TextBox { Style = null, Text = "", FontSize = 15, MinHeight = 37, VerticalContentAlignment = VerticalAlignment.Center };
+        var quantity = new TextBox { Text = "", FontSize = 15, MinHeight = 37, VerticalContentAlignment = VerticalAlignment.Center };
         var reason = new ComboBox { MinHeight = 37 };
-        var reference = new TextBox { Style = null, FontSize = 15, MinHeight = 37 };
-        var notes = new TextBox { Style = null, FontSize = 15, MinHeight = 65, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+        var reference = new TextBox { FontSize = 15, MinHeight = 37 };
+        var notes = new TextBox { FontSize = 15, MinHeight = 65, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
         var form = GridOf(1, 1);
         var left = new StackPanel { Margin = new Thickness(0, 0, 14, 0) };
         var right = new StackPanel();

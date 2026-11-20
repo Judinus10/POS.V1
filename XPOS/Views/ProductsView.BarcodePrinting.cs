@@ -10,18 +10,24 @@ namespace Xpos.UI.Views;
 
 public partial class ProductsView
 {
-    private readonly StackPanel barcodeBulk = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly WrapPanel barcodeBulk = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
     private void RefreshBarcodeToolbar()
     {
         barcodeBulk.Children.Clear();
         var selected = entries.Where(p => checkedRows.Contains(Key(p))).ToArray();
         barcodeBulk.Visibility = selected.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        barcodeBulk.Children.Add(Text($"{selected.Length} selected", 14));
-        barcodeBulk.Children.Add(ActionButton("Print Barcodes", () => PrintProductLabels(selected), primary: true));
+        barcodeBulk.Children.Add(Text($"{selected.Length} selected", 14, true, Green, new Thickness(0, 0, 12, 0)));
+        barcodeBulk.Children.Add(ActionButton("Print Barcodes", () => PrintProductLabels(selected), DashboardIcons.Printer, primary: true));
+        barcodeBulk.Children.Add(ActionButton("Clear Selection", () => { checkedRows.Clear(); Refresh(); }));
     }
 
     private bool EnsurePrintableBarcodes(ProductRecord[] selected)
     {
+        LoadCatalog();
+        if (!catalogAvailable) return false;
+        for (var i = 0; i < selected.Length; i++)
+            selected[i] = entries.FirstOrDefault(p => p.Id == selected[i].Id) ??
+                throw new InvalidOperationException("A selected product is no longer available. Refresh Products and select again.");
         if (selected.Any(p => p.Barcode.Length == 0))
         {
             var missing = selected.Where(p => p.Barcode.Length == 0).ToArray();

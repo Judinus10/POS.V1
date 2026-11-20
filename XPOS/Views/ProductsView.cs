@@ -43,6 +43,7 @@ public partial class ProductsView : UserControl
 
     public ProductsView()
     {
+        Resources.MergedDictionaries.Add(ProductResources());
         LoadCatalog();
         selectedBarcode = entries.FirstOrDefault() is ProductRecord first ? Key(first) : null;
         Content = Build();

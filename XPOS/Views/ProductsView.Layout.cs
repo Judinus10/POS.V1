@@ -183,8 +183,12 @@ public partial class ProductsView
     private Border BuildRow(ProductRecord entry, int number)
     {
         var grid = GridOf(Widths);
-        grid.MinHeight = 50;
-        grid.Background = Key(entry) == selectedBarcode ? Paint("#F1FAE8") : Brushes.Transparent;
+        grid.Height = 50;
+        grid.ClipToBounds = true;
+        var rowSelected = Key(entry) == selectedBarcode || checkedRows.Contains(Key(entry));
+        grid.Background = rowSelected ? Paint("#F1FAE8") : Brushes.Transparent;
+        grid.MouseEnter += (_, _) => { if (!rowSelected) grid.Background = Paint("#F7FBF4"); };
+        grid.MouseLeave += (_, _) => grid.Background = rowSelected ? Paint("#F1FAE8") : Brushes.Transparent;
         grid.MouseLeftButtonUp += (_, e) =>
         {
             if (e.OriginalSource is DependencyObject node)
@@ -215,17 +219,25 @@ public partial class ProductsView
         };
         Place(grid, check, 0);
         Place(grid, Text(number.ToString(), 12, margin: new Thickness(4, 0, 0, 0)), 1);
-        var product = new DockPanel();
+        var product = new DockPanel { ClipToBounds = true };
         var photo = new Border { Width = 52, Height = 41, Margin = new Thickness(3, 0, 10, 0) };
         var image = ProductImage(entry);
         photo.Child = image == null ? Icon(DashboardIcons.Box, 19, Green) :
             new Image { Source = image, Stretch = Stretch.Uniform };
         product.Children.Add(photo);
-        product.Children.Add(Text(entry.Name, 13, Key(entry) == selectedBarcode, Key(entry) == selectedBarcode ? Green : null));
+        var productName = Text(entry.Name, 13, Key(entry) == selectedBarcode, Key(entry) == selectedBarcode ? Green : null);
+        productName.TextTrimming = TextTrimming.CharacterEllipsis;
+        productName.ToolTip = entry.Name;
+        productName.VerticalAlignment = VerticalAlignment.Center;
+        product.Children.Add(productName);
         Place(grid, product, 2);
-        Place(grid, Text(entry.Barcode, 12, margin: new Thickness(4, 0, 0, 0)), 3);
-        Place(grid, Text(entry.Category, 12, margin: new Thickness(4, 0, 0, 0)), 4);
-        Place(grid, Text(entry.Unit, 12, margin: new Thickness(4, 0, 0, 0)), 5);
+        void Cell(string value, int column)
+        {
+            var text = Text(value, 12, margin: new Thickness(4, 0, 6, 0));
+            text.TextTrimming = TextTrimming.CharacterEllipsis; text.ToolTip = value;
+            Place(grid, text, column);
+        }
+        Cell(entry.Barcode, 3); Cell(entry.Category, 4); Cell(entry.Unit, 5);
         var numbers = new[] { entry.Cost.ToString("N2"), entry.Price.ToString("N2"), entry.Stock.ToString() };
         for (var i = 0; i < numbers.Length; i++)
         {
@@ -236,7 +248,15 @@ public partial class ProductsView
                 else if (entry.Stock <= entry.MinimumStock) { value.Foreground = Paint("#AF6500"); value.ToolTip = $"Low Stock · minimum {entry.MinimumStock}"; }
             }
             value.TextAlignment = TextAlignment.Right;
-            Place(grid, value, 6 + i);
+            if (i == 2 && entry.TrackInventory && entry.Stock <= entry.MinimumStock)
+            {
+                var stockBadge = new Border { Child = value, Background = Paint(entry.Stock == 0 ? "#FCEDEF" : "#FCF6E3"),
+                    CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 3, 3, 3),
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 4, 0), ToolTip = value.ToolTip };
+                Place(grid, stockBadge, 6 + i);
+            }
+            else Place(grid, value, 6 + i);
         }
         var badge = new Border
         {
@@ -251,19 +271,31 @@ public partial class ProductsView
         actions.Children.Add(RowAction("Edit", EditIcon, () => Edit(entry)));
         actions.Children.Add(RowAction("Delete", TrashIcon, () => Remove(entry), Paint("#AD2325")));
         var more = RowAction("More actions", "M 12,4 V 5 M 12,11 V 12 M 12,18 V 19", () => { });
-        var menu = new ContextMenu();
+        var menu = new ContextMenu { Style = (Style)FindResource("ProductMenu"),
+            FontFamily = FontFamily, MaxHeight = Math.Max(200, SystemParameters.WorkArea.Height - 20) };
+        menu.Resources.MergedDictionaries.Add(ProductResources());
         void MenuAction(string title, Action action)
         {
-            var item = new MenuItem { Header = title };
-            item.Click += (_, _) => action();
+            var glyph = title switch
+            {
+                "Print Barcode" => DashboardIcons.Printer,
+                "View Product Details" => DashboardIcons.Box,
+                "Adjust Stock" => AddIcon,
+                "Stock History" => "M 3,7 V 2 M 3,7 H 8 M 3,7 A 10,10 0 1 1 2,15 M 12,6 V 12 L 16,15",
+                "Duplicate Product" => "M 8,8 H 21 V 21 H 8 Z M 16,8 V 3 H 3 V 16 H 8",
+                _ => DashboardIcons.Tag
+            };
+            var item = new MenuItem { Header = title, Icon = Icon(glyph, 18, Green) };
+            item.Click += (_, _) => { menu.IsOpen = false; action(); };
             menu.Items.Add(item);
         }
         MenuAction("Print Barcode", () => PrintProductLabels([entry]));
         MenuAction("View Product Details", () => ShowProductDetails(entry));
+        menu.Items.Add(new Separator { Style = (Style)FindResource("ProductMenuSeparator") });
         MenuAction("Adjust Stock", () => AdjustStock(entry));
         MenuAction("Stock History", () => ShowStockHistory(entry));
         MenuAction("Duplicate Product", () => Edit(entry, duplicate: true));
-        menu.Items.Add(new Separator());
+        menu.Items.Add(new Separator { Style = (Style)FindResource("ProductMenuSeparator") });
         MenuAction(entry.Active ? "Deactivate" : "Activate", () => ToggleStatus(entry));
         more.ContextMenu = menu;
         more.Click += (_, _) =>

@@ -26,20 +26,24 @@ public partial class ProductsView
         var controls = new Dictionary<string, Control>();
         StackPanel Field(string key, string label, Control control)
         {
-            var panel = new StackPanel { Width = 325, Margin = new Thickness(0, 0, 16, 12) };
+            var panel = new StackPanel { Width = 325, Margin = new Thickness(0, 0, 16, 14) };
             panel.Children.Add(Text(label, 14));
             control.FontSize = 14;
-            control.Style = null;
+            control.MinHeight = 0;
+            control.Margin = new Thickness(0);
+            control.ClearValue(StyleProperty);
             control.BorderThickness = new Thickness(0);
             control.Background = Brushes.Transparent;
             control.VerticalContentAlignment = VerticalAlignment.Center;
             control.Padding = new Thickness(0);
             System.Windows.Automation.AutomationProperties.SetName(control, label);
             var border = Surface(control, 8);
-            border.Height = 39;
+            border.Height = 40;
             border.Padding = new Thickness(10, 0, 10, 0);
             border.Margin = new Thickness(0, 5, 0, 0);
             panel.Children.Add(border);
+            control.GotKeyboardFocus += (_, _) => border.BorderBrush = Green;
+            control.LostKeyboardFocus += (_, _) => border.BorderBrush = BorderColor;
             var error = Text("", 12, color: Paint("#AD2325"));
             error.TextWrapping = TextWrapping.Wrap;
             error.Visibility = Visibility.Collapsed;
@@ -57,22 +61,58 @@ public partial class ProductsView
         var unit = new ComboBox { ItemsSource = unitNames, SelectedItem = existing == null ? "Piece" : CanonicalUnit(existing.Unit) };
         Field("name", "Product Name *", name);
         var barcodePanel = Field("barcode", "Barcode (optional)", barcode);
-        var barcodePreview = new Image { Height = 65, Stretch = Stretch.Uniform, Margin = new Thickness(0, 6, 0, 0) };
-        barcodePanel.Children.Add(ActionButton("Generate Barcode", () =>
+        var barcodePreview = new Image { Height = 34, Stretch = Stretch.Uniform,
+            StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Center };
+        var readableBarcode = Text("", 12);
+        readableBarcode.TextAlignment = TextAlignment.Center;
+        readableBarcode.TextTrimming = TextTrimming.CharacterEllipsis;
+        var barcodeFormat = Text("", 11, color: Paint("#515963"));
+        barcodeFormat.TextAlignment = TextAlignment.Center;
+        var barcodeContent = new StackPanel();
+        barcodeContent.Children.Add(barcodePreview); barcodeContent.Children.Add(readableBarcode); barcodeContent.Children.Add(barcodeFormat);
+        var barcodeCard = Surface(barcodeContent, 8);
+        barcodeCard.Padding = new Thickness(10, 7, 10, 7);
+        barcodeCard.Margin = new Thickness(0, 0, 16, 14);
+        barcodeCard.MaxWidth = 440;
+        barcodeCard.HorizontalAlignment = HorizontalAlignment.Center;
+        barcodeCard.Visibility = Visibility.Collapsed;
+        var generate = ActionButton("Generate Barcode", () =>
         {
             if (barcode.Text.Length > 0 && MessageBox.Show(Window.GetWindow(barcode), "Replace the current barcode? Changes are saved only with Save Product.",
                 "Generate Barcode", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             try { barcode.Text = ProductBarcodes.Generate(InventoryCatalog.Read().Products.Select(p => p.Barcode)); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
             { errors["barcode"].Text = error.Message; errors["barcode"].Visibility = Visibility.Visible; }
-        }));
-        barcodePanel.Children.Add(barcodePreview);
-        barcode.TextChanged += (_, _) =>
+        });
+        generate.Height = 40; generate.Padding = new Thickness(9, 0, 9, 0); generate.Margin = new Thickness(8, 5, 0, 0);
+        var barcodeInput = (Border)barcodePanel.Children[1];
+        barcodePanel.Children.Remove(barcodeInput);
+        var barcodeLine = GridOf(1, 0);
+        barcodeLine.ColumnDefinitions[1].Width = GridLength.Auto;
+        Place(barcodeLine, barcodeInput, 0); Place(barcodeLine, generate, 1);
+        barcodePanel.Children.Insert(1, barcodeLine);
+        void RefreshBarcodePreview()
         {
-            try { barcodePreview.Source = BarcodeArtwork(barcode.Text.Trim()); }
-            catch (ArgumentException) { barcodePreview.Source = null; }
-        };
-        try { barcodePreview.Source = BarcodeArtwork(barcode.Text.Trim()); } catch (ArgumentException) { }
+            var code = barcode.Text.Trim();
+            barcodePreview.Source = null; readableBarcode.Text = ""; barcodeFormat.Text = "";
+            barcodeCard.Visibility = Visibility.Collapsed;
+            var error = ProductBarcodes.Validate(code);
+            if (code.Length > 0 && entries.Any(p => (!editing || p.Id != existing!.Id) &&
+                string.Equals(p.Barcode, code, StringComparison.OrdinalIgnoreCase))) error = "This barcode is already assigned to a product.";
+            errors["barcode"].Text = error ?? "";
+            errors["barcode"].Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
+            if (code.Length == 0 || error != null) return;
+            try
+            {
+                barcodePreview.Source = BarcodeArtwork(code);
+                readableBarcode.Text = code;
+                barcodeFormat.Text = ProductBarcodes.IsEan(code) ? "EAN-13" : "Code 128";
+                barcodeCard.Visibility = Visibility.Visible;
+            }
+            catch (ArgumentException e) { errors["barcode"].Text = e.Message; errors["barcode"].Visibility = Visibility.Visible; }
+        }
+        barcode.TextChanged += (_, _) => RefreshBarcodePreview();
+        RefreshBarcodePreview();
         // A USB scanner behaves as a keyboard. Enter must not submit the entire product dialog.
         barcode.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { e.Handled = true; sku.Focus(); } };
         Field("sku", "SKU (optional)", sku);
@@ -97,15 +137,18 @@ public partial class ProductsView
                 return true;
             }, 460, 260);
         }, AddIcon);
-        addCategory.Margin = new Thickness(0, 5, 0, 0);
-        categoryPanel.Children.Add(addCategory);
+        addCategory.Height = 40; addCategory.Padding = new Thickness(8, 0, 8, 0); addCategory.Margin = new Thickness(8, 5, 0, 0);
+        var categoryInput = (Border)categoryPanel.Children[1]; categoryPanel.Children.Remove(categoryInput);
+        var categoryLine = GridOf(1, 0); categoryLine.ColumnDefinitions[1].Width = GridLength.Auto;
+        Place(categoryLine, categoryInput, 0); Place(categoryLine, addCategory, 1); categoryPanel.Children.Insert(1, categoryLine);
         Field("unit", "Unit *", unit);
         var active = new ComboBox { ItemsSource = new[] { "Active", "Inactive" }, SelectedIndex = existing?.Active == false ? 1 : 0 };
         Field("active", "Status", active);
 
-        form.Children.Add(Text("Pricing and Stock", 20, true, margin: new Thickness(0, 5, 0, 8)));
+        form.Children.Add(barcodeCard);
+        var pricingTitle = Text("Pricing and Stock", 20, true, margin: new Thickness(0, 16, 0, 12));
         var pricing = new WrapPanel();
-        form.Children.Add(pricing);
+
         void FitFields(WrapPanel panel)
         {
             if (panel.ActualWidth <= 0) return;
@@ -118,7 +161,7 @@ public partial class ProductsView
         var cost = new TextBox { Text = (existing?.Cost ?? 0).ToString("0.00", CultureInfo.CurrentCulture) };
         var price = new TextBox { Text = (existing?.Price ?? 0).ToString("0.00", CultureInfo.CurrentCulture) };
         var tracked = new CheckBox { Content = "Track inventory for this product", IsChecked = existing?.TrackInventory ?? true, Margin = new Thickness(0, 6, 0, 12) };
-        form.Children.Add(tracked);
+
         var minimum = new TextBox { Text = (existing?.MinimumStock ?? 5).ToString() };
         var stock = new TextBox { Text = editing ? existing!.Stock.ToString() : "0", IsReadOnly = editing };
         foreach (var field in new[] { Field("cost", "Cost Price (LKR)", cost), Field("price", "Selling Price (LKR)", price), Field("stock", editing ? "Current Stock (read-only)" : "Initial Stock", stock), Field("minimum", "Minimum Stock Threshold", minimum) })
@@ -131,7 +174,7 @@ public partial class ProductsView
         byte[]? uploaded = null;
         var photoIndex = existing?.Photo ?? 0;
         var imagePath = existing?.ImagePath;
-        var preview = new Image { Source = existing == null ? null : ProductImage(existing), Stretch = Stretch.Uniform, Width = 160, Height = 118 };
+        var preview = new Image { Source = existing == null ? null : ProductImage(existing), Stretch = Stretch.Uniform, Width = 120, Height = 96 };
         var emptyImage = Text("No image", 14, color: Paint("#515963"));
         emptyImage.HorizontalAlignment = HorizontalAlignment.Center;
         var previewGrid = new Grid();
@@ -173,10 +216,13 @@ public partial class ProductsView
         images.Children.Add(imageButtons);
         form.SizeChanged += (_, _) =>
         {
-            imageButtons.MaxWidth = Math.Max(180, form.ActualWidth);
-            imageError.MaxWidth = Math.Max(180, Math.Min(430, form.ActualWidth));
+            imageButtons.MaxWidth = Math.Max(120, form.ActualWidth - 16);
+            imageError.MaxWidth = Math.Max(120, Math.Min(430, form.ActualWidth - 16));
         };
         form.Children.Add(images);
+        form.Children.Add(pricingTitle);
+        form.Children.Add(tracked);
+        form.Children.Add(pricing);
         var saveError = Text("", 13, color: Paint("#AD2325"));
         saveError.TextWrapping = TextWrapping.Wrap;
         form.Children.Add(saveError);

@@ -21,8 +21,9 @@ public partial class ProductsView
             Background = Paint("#FAFBFC"), FontFamily = owner?.FontFamily ?? FontFamily,
             FontSize = owner?.FontSize ?? FontSize, UseLayoutRounding = true
         };
+        PrepareProductDialog(dialog);
         var root = new DockPanel { Margin = new Thickness(20) };
-        var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        var footer = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
         var submitting = false;
         Button? accept = null;
         accept = ActionButton(confirm, () =>
@@ -43,7 +44,7 @@ public partial class ProductsView
         root.Children.Add(new ScrollViewer
         {
             Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 8, 8)
         });
         dialog.Content = root;
         return dialog.ShowDialog() == true;
