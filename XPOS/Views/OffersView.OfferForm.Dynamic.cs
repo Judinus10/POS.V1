@@ -58,7 +58,7 @@ public sealed partial class OffersView
             if(activeSection==OfferFormSection.Rules&&!isAdvanced)Navigate(OfferFormSection.Details);
             fields["Value"].Caption.Text=Reward==RewardKind.BonusPoints?"Bonus Points *":Reward==RewardKind.Percentage?"Discount Value (%) *":"Discount Value (LKR) *";
             modeNotice.Text=!isAdvanced&&HasAdvancedSettings()?"Advanced settings are retained and will still apply. Choose Advanced Offer to review or change them.":isAdvanced?"Optional settings are grouped below. Blank fields mean no additional restriction.":"Choose products, categories or the whole bill, enter a discount and save.";
-            foreach(var grid in Grids)grid.ArrangeFields();QueuePreview();
+            foreach(var grid in Grids)grid.ArrangeFields();RenderProgress();QueuePreview();
         }
         private bool HasAdvancedSettings()=>Scope is not (OfferScope.Product or OfferScope.Category or OfferScope.Cart)||Reward==RewardKind.BonusPoints||
             numbers.Any(p=>p.Key is not ("Buy" or "Get" or "TransactionLimit")&&!string.IsNullOrWhiteSpace(p.Value.Text))||groups.Count>0||bundle.Count>0||couponRows.Items.OfType<CouponEntry>().Any(c=>!string.IsNullOrWhiteSpace(c.Code)||!string.IsNullOrWhiteSpace(c.Total)||!string.IsNullOrWhiteSpace(c.Customer))||tierRows.Items.OfType<TierEntry>().Any(t=>!string.IsNullOrWhiteSpace(t.Threshold)||!string.IsNullOrWhiteSpace(t.Value))||rewards.AllIds.Length>0||numbers["TransactionLimit"].Text.Trim()!="1"||strict.IsChecked==true||bank.Text.Length>0||

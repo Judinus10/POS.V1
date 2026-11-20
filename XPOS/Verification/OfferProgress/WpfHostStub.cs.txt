@@ -1,0 +1,6 @@
+namespace System.Windows;
+public class Application
+{
+    public static Application? Current => null;
+    public System.Collections.IDictionary Properties => new System.Collections.Hashtable();
+}

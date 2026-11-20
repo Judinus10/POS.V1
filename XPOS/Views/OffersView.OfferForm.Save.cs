@@ -7,19 +7,20 @@ public sealed partial class OffersView
 {
     private sealed partial class OfferEditor
     {
+        private bool collectingErrors;
         private decimal N(string key,bool required=false)
         {
             var box=key=="Value"?value:numbers[key];
             try{return OfferFormPolicy.Number(box.Text,fields[key].Caption.Text.TrimEnd(' ','*'),required);}
-            catch(InvalidOperationException error){RememberError(key,error.Message);throw;}
+            catch(InvalidOperationException error){RememberError(key,error.Message);if(collectingErrors)return 0;throw;}
         }
         private int I(string key,int blank=0)
-        {try{return OfferFormPolicy.Count(numbers[key].Text,fields[key].Caption.Text,blank);}catch(InvalidOperationException error){RememberError(key,error.Message);throw;}}
+        {try{return OfferFormPolicy.Count(numbers[key].Text,fields[key].Caption.Text,blank);}catch(InvalidOperationException error){RememberError(key,error.Message);if(collectingErrors)return 0;throw;}}
         private TimeSpan? Time(TextBox input,string key,bool optional)
         {
             if(optional&&string.IsNullOrWhiteSpace(input.Text))return null;
             if(!TimeSpan.TryParseExact(input.Text.Trim(),@"hh\:mm",CultureInfo.InvariantCulture,out var time))
-            {RememberError(key,"Use HH:mm, for example 09:30.");throw new InvalidOperationException("Enter a valid time for "+fields[key].Caption.Text+".");}
+            {RememberError(key,"Use HH:mm, for example 09:30.");if(collectingErrors)return null;throw new InvalidOperationException("Enter a valid time for "+fields[key].Caption.Text+".");}
             var prior=key=="DailyStart"?original.DailyStart:key=="DailyEnd"?original.DailyEnd:null;
             return prior.HasValue&&input.Text==prior.Value.ToString(@"hh\:mm")?prior:time;
         }
@@ -27,26 +28,26 @@ public sealed partial class OffersView
         {
             var picker=start?startDate:endDate;var key=start?"Start":"End";var saved=start?initial.Starts:initial.Ends;var local=host.Local(saved);var input=start?startTime:endTime;var zone=PromotionStore.Zone(host.catalog);
             if(picker.SelectedDate is not DateTime date||!DateTime.TryParse(picker.Text,CultureInfo.CurrentCulture,DateTimeStyles.AllowWhiteSpaces,out var typedDate)||typedDate.Date!=date.Date)
-            {RememberError(key,"Choose a valid date.");throw new InvalidOperationException("Choose a valid "+key.ToLowerInvariant()+" date.");}
+            {RememberError(key,"Choose a valid date.");if(collectingErrors)return saved;throw new InvalidOperationException("Choose a valid "+key.ToLowerInvariant()+" date.");}
             TimeSpan? time=useTimes.IsChecked==true?Time(input,start?"StartTime":"EndTime",true):null;
             var originalDay=start?local.Date:OfferFormPolicy.InclusiveEndDate(saved,zone);
             var displayedOriginal=local.TimeOfDay==TimeSpan.Zero?"":local.ToString("HH:mm");
             if(date.Date==originalDay&&(useTimes.IsChecked==true?input.Text==displayedOriginal:local.TimeOfDay==TimeSpan.Zero))return saved;
             try{return start?PromotionStore.ToInstant(date.Date,time??TimeSpan.Zero,zone):OfferFormPolicy.EndBoundary(date.Date,time,zone);}
-            catch(InvalidOperationException e){RememberError(key,e.Message);throw;}
+            catch(InvalidOperationException e){RememberError(key,e.Message);if(collectingErrors)return saved;throw;}
         }
         private Promotion Draft()
         {
             var tierEntries=tierRows.Items.OfType<TierEntry>().Where(t=>!string.IsNullOrWhiteSpace(t.Threshold)||!string.IsNullOrWhiteSpace(t.Value));
             PromotionTier[] tiers;
             try{tiers=tierEntries.Select(t=>new PromotionTier(OfferFormPolicy.Number(t.Threshold,"tier minimum",true),OfferFormPolicy.Number(t.Value,"tier discount",true))).ToArray();}
-            catch(InvalidOperationException e){RememberError("Tiers",e.Message);throw;}
+            catch(InvalidOperationException e){RememberError("Tiers",e.Message);if(!collectingErrors)throw;tiers=[];}
             CouponRule[] coupons;
             try{coupons=couponRows.Items.OfType<CouponEntry>().Where(c=>!string.IsNullOrWhiteSpace(c.Code)||!string.IsNullOrWhiteSpace(c.Total)||!string.IsNullOrWhiteSpace(c.Customer)).Select(c=>new CouponRule(PricingEngine.NormalizeCoupon(c.Code),OfferFormPolicy.Count(c.Total,"coupon total uses"),OfferFormPolicy.Count(c.Customer,"coupon uses per customer"))).ToArray();}
-            catch(InvalidOperationException e){RememberError("Coupons",e.Message);throw;}
+            catch(InvalidOperationException e){RememberError("Coupons",e.Message);if(!collectingErrors)throw;coupons=[];}
             BundlePart[] parts;
             try{parts=bundle.Select(p=>new BundlePart(p.Products,OfferFormPolicy.Number(p.Quantity,"bundle quantity",true),p.Optional)).ToArray();}
-            catch(InvalidOperationException e){RememberError("Bundle",e.Message);throw;}
+            catch(InvalidOperationException e){RememberError("Bundle",e.Message);if(!collectingErrors)throw;parts=[];}
             var rules=original with
             {
                 Scope=Scope,Reward=Reward,Description=description.Text.Trim(),Reference=reference.Text.Trim(),Categories=Scope==OfferScope.Category||original.Scope==Scope&&original.Categories.Length>0?categories.SelectedItems.Cast<string>().ToArray():[],
@@ -76,8 +77,9 @@ public sealed partial class OffersView
             if(string.IsNullOrWhiteSpace(name.Text))RememberError("Name","Enter an offer name.");
             try{_ = OfferFormPolicy.Number(value.Text,"a discount value",true);}catch(InvalidOperationException e){RememberError("Value",e.Message);}
             Promotion? offer=null;
-            try{offer=Draft();foreach(var entry in Validate(offer))RememberError(entry.Key,entry.Value);}
+            try{collectingErrors=true;offer=Draft();foreach(var entry in Validate(offer))if(!currentErrors.ContainsKey(entry.Key))RememberError(entry.Key,entry.Value);}
             catch(Exception error) when(error is InvalidOperationException or OverflowException){if(currentErrors.Count==0)RememberError("Value",error.Message);}
+            finally{collectingErrors=false;}
             RenderValidation();return offer;
         }
         private void RenderValidation()
@@ -88,6 +90,7 @@ public sealed partial class OffersView
                 int count=currentErrors.Count(e=>OfferFormPolicy.SectionFor(e.Key)==entry.Key&&OfferFormPolicy.ShowError(e.Key,touched,submitted));
                 entry.Value.Text=count==0?"":$"● {count}";
             }
+            RenderProgress();
         }
         private void GoToFirstError()
         {
@@ -109,7 +112,7 @@ public sealed partial class OffersView
                 if(offer==null||currentErrors.Count>0){feedback.Text="Review the highlighted fields.";feedback.Visibility=Visibility.Visible;GoToFirstError();return;}
                 if(bundleChoice.AllIds.Length>0){RememberError("Bundle","Add these products to a bundle group, or remove the selection.");RenderValidation();GoToFirstError();return;}
                 if(!string.IsNullOrWhiteSpace(groupName.Text)){RememberError("Group","Create this customer group or clear its name.");RenderValidation();GoToFirstError();return;}
-                PromotionStore.Save(offer,revision,identities.ToArray());DialogResult=true;
+                PromotionStore.Save(offer,revision,identities.ToArray());saveCommitted=true;DialogResult=true;
             }
             catch(Exception error)
             {

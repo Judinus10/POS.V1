@@ -27,14 +27,14 @@ public sealed partial class OffersView
             var availableWidth=Owner is {ActualWidth:>0}?Math.Min(area.Width,Owner.ActualWidth):area.Width;
             var availableHeight=Owner is {ActualHeight:>0}?Math.Min(area.Height,Owner.ActualHeight):area.Height;
             Width=Math.Min(1080,Math.Max(300,availableWidth-24));Height=Math.Min(780,Math.Max(260,availableHeight-24));
-            MinWidth=Math.Min(400,Width);MinHeight=Math.Min(320,Height);MaxWidth=area.Width-12;MaxHeight=area.Height-12;
+            MinWidth=Math.Min(400,Width);MinHeight=Math.Min(420,Height);MaxWidth=area.Width-12;MaxHeight=area.Height-12;
             var root=new DockPanel();var header=new DockPanel{Margin=new Thickness(22,16,18,14)};
-            var close=Action("×",()=>DialogResult=false);close.Width=34;close.Height=34;close.ToolTip="Close";DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
+            var close=CloseButton();DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
             var title=new StackPanel();title.Children.Add(Text(Title,23,true));title.Children.Add(Text(existing!=null&&!duplicate?"Update your existing promotion":"Configure your store promotion",13,color:Muted));header.Children.Add(title);
             header.MouseLeftButtonDown+=(_,e)=>{if(e.OriginalSource is TextBlock&&e.ButtonState==MouseButtonState.Pressed)DragMove();};
-            DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
+            DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);InitializeProgress(root);
             var footer=new StackPanel{Margin=new Thickness(18,12,18,14)};var buttons=Horizontal();buttons.HorizontalAlignment=HorizontalAlignment.Right;
-            var cancel=Action("Cancel",()=>DialogResult=false);cancel.IsCancel=true;cancel.Margin=new Thickness(0,0,10,0);
+            var cancel=Action("Cancel",RequestClose);cancel.Margin=new Thickness(0,0,10,0);
             save=Action(existing!=null&&!duplicate?"Save Changes":"Save Offer",Save,"M 4,12 L 10,18 L 21,6",true);cancel.MinHeight=save.MinHeight=42;buttons.Children.Add(cancel);buttons.Children.Add(save);
             feedback.TextWrapping=TextWrapping.Wrap;feedback.Margin=new Thickness(0,0,14,0);feedback.MaxHeight=54;feedback.Visibility=Visibility.Collapsed;footer.Children.Add(feedback);footer.Children.Add(buttons);
             DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
@@ -81,7 +81,7 @@ public sealed partial class OffersView
             activeSection=section;foreach(var entry in sectionPanels)entry.Value.Visibility=entry.Key==section?Visibility.Visible:Visibility.Collapsed;
             foreach(var entry in sectionButtons)StyleNav(entry.Value,entry.Key==section);
             sectionHeading.Text=section switch{OfferFormSection.Products=>"Products & Eligibility",OfferFormSection.Schedule=>"Schedule",OfferFormSection.Rules=>"Additional Rules",_=>"Offer Details"};
-            mainScroll.ScrollToVerticalOffset(scrollPositions.GetValueOrDefault(section));
+            mainScroll.ScrollToVerticalOffset(scrollPositions.GetValueOrDefault(section));RenderProgress();
         }
     }
 }

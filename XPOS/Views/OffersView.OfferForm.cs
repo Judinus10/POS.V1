@@ -53,7 +53,7 @@ public sealed partial class OffersView
             AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>QueuePreview()));AddHandler(ComboBox.SelectionChangedEvent,new SelectionChangedEventHandler((_,_)=>QueuePreview()));
             AddHandler(CheckBox.CheckedEvent,new RoutedEventHandler((_,_)=>QueuePreview()));AddHandler(CheckBox.UncheckedEvent,new RoutedEventHandler((_,_)=>QueuePreview()));
             previewTimer.Tick+=(_,_)=>{previewTimer.Stop();UpdatePreview();};Closed+=(_,_)=>previewTimer.Stop();Loaded+=(_,_)=>{name.Focus();UpdatePreview();};
-            ready=true;SetMode(isAdvanced);UpdateVisibility();if(Scope==OfferScope.Bundle)bundleSection.IsExpanded=true;if(Scope==OfferScope.Coupon)couponSection.IsExpanded=true;Navigate(OfferFormSection.Details);
+            ready=true;SetMode(isAdvanced);UpdateVisibility();if(Scope==OfferScope.Bundle)bundleSection.IsExpanded=true;if(Scope==OfferScope.Coupon)couponSection.IsExpanded=true;Navigate(OfferFormSection.Details);InitializeCloseProtection();Capture();
         }
         private IEnumerable<FormGrid> Grids=>[essential,dateGrid,productEligibilityGrid,conditionsGrid,discountGrid,scheduleGrid,limitsGrid,eligibilityGrid];
         private OfferField Field(string key,string label,FrameworkElement input,Panel area)
