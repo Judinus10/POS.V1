@@ -10,8 +10,12 @@ public sealed partial class CustomersView
 {
     private void ShowDetails(Customer selected, int selectedTab)
     {
-        var dialog = CustomerWindow("Customer Details", 1060, 740);
-        var root = new DockPanel { Margin = new Thickness(20) };
+        var dialog = CustomerWindow("Customer Details", 1060, 610);
+        dialog.Resources.MergedDictionaries.Add(new ResourceDictionary
+            { Source = new Uri("/Xpos.UI;component/Views/CustomerDetails.Resources.xaml", UriKind.Relative) });
+        dialog.MaxHeight = Math.Max(1, SystemParameters.WorkArea.Height - 30);
+        dialog.MinHeight = Math.Min(430, dialog.MaxHeight);
+        var root = new DockPanel { Margin = new Thickness(18) };
         var footer = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
         var edit = Action("Edit Customer", () =>
         {
@@ -34,78 +38,52 @@ public sealed partial class CustomersView
         }
         var close = Action("Close", () => dialog.Close()); close.IsCancel = true; close.Margin = new Thickness(10, 0, 0, 0);
         footer.Children.Add(close); DockPanel.SetDock(footer, System.Windows.Controls.Dock.Bottom); root.Children.Add(footer);
-        var content = new DockPanel(); root.Children.Add(content);
+        foreach (var button in footer.Children.OfType<Button>())
+        { button.MinHeight = 40; button.Height = 40; button.Padding = new Thickness(14, 0, 14, 0); }
+        var content = new DockPanel();
+        var viewport = Scroll(content); root.Children.Add(viewport);
         var tabs = new TabControl { Margin = new Thickness(0, 10, 0, 0) };
         foreach (var label in new[] { "Customer Profile", "Purchase History", "Loyalty History" })
             tabs.Items.Add(new TabItem { Header = label, Padding = new Thickness(14, 8, 14, 8) });
         tabs.SelectedIndex = Math.Clamp(selectedTab, 0, 2);
+        tabs.Height = 270;
+        void FitTabArea()
+        {
+            if (viewport.ViewportHeight <= 0 || !double.IsFinite(viewport.ViewportHeight)) return;
+            var headingHeight = content.Children.OfType<FrameworkElement>().Where(element => element != tabs).Sum(element => element.DesiredSize.Height);
+            var height = Math.Max(110, viewport.ViewportHeight - headingHeight - tabs.Margin.Top - tabs.Margin.Bottom);
+            if (Math.Abs(tabs.Height - height) > 1) tabs.Height = height;
+        }
+        viewport.SizeChanged += (_, _) => FitTabArea();
+        content.SizeChanged += (_, _) => FitTabArea();
         void Render()
         {
             var data = store.Data;
             var person = data.Customers.FirstOrDefault(p => p.Id == selected.Id);
             if (person == null) { dialog.Close(); return; }
             if (messageButton != null) messageButton.IsEnabled = person.Active && person.AllowMessages;
-            var purchases = data.Purchases.Where(p => p.CustomerId == person.Id).OrderByDescending(p => p.At).ThenByDescending(p => p.Receipt).ToArray();
+            var purchases = CustomerDetailsData.Purchases(data, person.Id);
+            var preview = CustomerDetailsData.Purchases(data, person.Id, preview: true);
             content.Children.Clear();
             Dock(content, Heading(person.Name, person.Phone.Length == 0 ? "Customer Details" : person.Phone, People, Status(person.Active)));
-            Dock(content, MetricRow(
+            Dock(content, DetailsSummary(
                 Metric("Total Purchases", $"{purchases.Length:N0}", Cart, "#F0FAEB", "#176500"),
                 Metric("Total Spent", $"LKR {purchases.Sum(p => p.Total):N2}", Layers, "#FFF8E8", "#C87500"),
                 Metric("Available Points", $"{CustomerStore.CustomerBalance(data, person.Id):N0}", Star, "#F6EEFE", "#7214E8")));
-            Dock(content, Text(purchases.Length == 0 ? "Last purchase: —" : $"Last purchase: {purchases[0].At:dd MMM yyyy, hh:mm tt}", 13, color: Muted));
+            Dock(content, Text(purchases.Length == 0 ? "No completed purchases yet · Last purchase: —" : $"Last purchase: {purchases[0].At:dd MMM yyyy, hh:mm tt}", 13, color: Muted));
+            if (preview.Length > 0)
+            {
+                var notice = Text($"UI Preview: {preview.Length:N0} sample purchases are excluded from completed totals. Available Points includes {preview.Sum(p => (long)p.Points):N0} preview points retained in the account.", 12, color: Muted);
+                notice.TextWrapping = TextWrapping.Wrap; notice.Margin = new Thickness(0, 5, 0, 0); Dock(content, notice);
+            }
             ((TabItem)tabs.Items[0]).Content = ProfileDetails(person);
-            ((TabItem)tabs.Items[1]).Content = PurchaseDetails(purchases);
+            ((TabItem)tabs.Items[1]).Content = PurchaseDetails(purchases, preview);
             ((TabItem)tabs.Items[2]).Content = LoyaltyDetails(data, person.Id);
             content.Children.Add(tabs);
+            dialog.Dispatcher.BeginInvoke(new Action(FitTabArea));
         }
         store.Changed += Render; dialog.Closed += (_, _) => store.Changed -= Render;
         dialog.Content = root; Render(); dialog.ShowDialog();
-    }
-
-    private static ScrollViewer ProfileDetails(Customer person)
-    {
-        var body = new StackPanel();
-        foreach (var field in new[] { ("Customer Name", person.Name), ("Phone", person.Phone), ("Email", person.Email),
-            ("Address", person.Address), ("Notes", person.Notes), ("Status", person.Active ? "Active" : "Inactive"),
-            ("Messaging Consent", person.AllowMessages ? "Opted in" : "Not opted in"),
-            ("Registered", person.JoinedAt?.ToString("dd MMM yyyy") ?? "Not recorded") })
-        {
-            var value = Text(string.IsNullOrWhiteSpace(field.Item2) ? "—" : field.Item2, 14); value.TextWrapping = TextWrapping.Wrap;
-            body.Children.Add(TableRow([1, 3], false, field.Item1, value));
-        }
-        return Scroll(body);
-    }
-
-    private static ScrollViewer PurchaseDetails(CustomerPurchase[] purchases)
-    {
-        var body = new StackPanel();
-        double[] widths = [1.15, 1.8, .45, 1.1, .85, .65];
-        body.Children.Add(TableRow(widths, true, "Receipt No.", "Date & Time", "Items", "Total (LKR)", "Payment", "Points"));
-        foreach (var purchase in purchases)
-        {
-            var row = TableRow(widths, false, purchase.Receipt, $"{purchase.At:dd MMM yyyy, hh:mm tt}",
-                purchase.ItemCount?.ToString() ?? "—", Right($"{purchase.Total:N2}"), purchase.PaymentMethod ?? "Not recorded", Right($"{purchase.Points:N0}"));
-            row.ToolTip = purchase.Items; body.Children.Add(row);
-        }
-        if (purchases.Length == 0) body.Children.Add(Empty("No completed customer purchases are recorded."));
-        return Scroll(body);
-    }
-
-    private static ScrollViewer LoyaltyDetails(CustomerData data, Guid customer)
-    {
-        var body = new StackPanel(); double[] widths = [1.8, 1.3, 1.1, .8, 1];
-        body.Children.Add(Empty("Earlier purchase earnings are shown as recorded. Earlier running balances were not recorded and are shown as —."));
-        body.Children.Add(TableRow(widths, true, "Date & Time", "Receipt / Reference", "Operation", "Points", "Balance"));
-        var recorded = data.LoyaltyHistory.Where(p => p.CustomerId == customer).ToArray();
-        var history = recorded.Select(p => (p.At, p.Reference, p.Operation, p.Change, Balance: (long?)p.BalanceAfter))
-            .Concat(data.Purchases.Where(p => p.CustomerId == customer && p.Points != 0 && !recorded.Any(h => h.Reference == p.Receipt))
-                .Select(p => (p.At, Reference: p.Receipt, Operation: "Earned (legacy)", Change: (long)p.Points, Balance: (long?)null)))
-            .OrderByDescending(p => p.At).ThenByDescending(p => p.Reference).ToArray();
-        foreach (var item in history)
-            body.Children.Add(TableRow(widths, false, $"{item.At:dd MMM yyyy, hh:mm tt}", item.Reference, item.Operation,
-                Right(item.Change.ToString("+0;-0;0")), Right(item.Balance?.ToString("N0") ?? "—")));
-        if (history.Length == 0) body.Children.Add(Empty("No loyalty point transactions are recorded."));
-        return Scroll(body);
     }
 
     private static void Dock(DockPanel panel, UIElement child)
