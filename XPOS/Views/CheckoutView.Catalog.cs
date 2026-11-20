@@ -190,7 +190,7 @@ public partial class CheckoutView
             price.VerticalAlignment = VerticalAlignment.Bottom;
             content.Children.Add(price);
 
-            if (inventoryTracking && inventory != null)
+            if (inventoryTracking && inventory is { TrackInventory: true })
             {
                 var availability = Label(!inventory.Active ? "Unavailable" : inventory.Stock <= 0 ? "Out of Stock" : $"Stock: {inventory.Stock}",
                     12, color: Paint("#515963"));

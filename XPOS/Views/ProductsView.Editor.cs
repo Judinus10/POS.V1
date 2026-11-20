@@ -1,3 +1,4 @@
+using Xpos.UI.Models;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -13,7 +14,7 @@ public partial class ProductsView
     private static string CanonicalUnit(string value) => GroceryUnits.FirstOrDefault(unit =>
         string.Equals(unit, value.Trim(), StringComparison.OrdinalIgnoreCase)) ?? value.Trim();
 
-    private void Edit(Entry? existing, bool duplicate = false)
+    private void Edit(ProductRecord? existing, bool duplicate = false)
     {
         var editing = existing != null && !duplicate;
         var stagedCategories = CategoryNames().ToList();
@@ -98,8 +99,11 @@ public partial class ProductsView
         pricing.SizeChanged += (_, _) => FitFields(pricing);
         var cost = new TextBox { Text = (existing?.Cost ?? 0).ToString("0.00", CultureInfo.CurrentCulture) };
         var price = new TextBox { Text = (existing?.Price ?? 0).ToString("0.00", CultureInfo.CurrentCulture) };
+        var tracked = new CheckBox { Content = "Track inventory for this product", IsChecked = existing?.TrackInventory ?? true, Margin = new Thickness(0, 6, 0, 12) };
+        form.Children.Add(tracked);
+        var minimum = new TextBox { Text = (existing?.MinimumStock ?? 5).ToString() };
         var stock = new TextBox { Text = editing ? existing!.Stock.ToString() : "0", IsReadOnly = editing };
-        foreach (var field in new[] { Field("cost", "Cost Price (LKR)", cost), Field("price", "Selling Price (LKR)", price), Field("stock", editing ? "Current Stock (read-only)" : "Initial Stock", stock) })
+        foreach (var field in new[] { Field("cost", "Cost Price (LKR)", cost), Field("price", "Selling Price (LKR)", price), Field("stock", editing ? "Current Stock (read-only)" : "Initial Stock", stock), Field("minimum", "Minimum Stock Threshold", minimum) })
         {
             fields.Children.Remove(field);
             pricing.Children.Add(field);
@@ -175,6 +179,7 @@ public partial class ProductsView
             if (!decimal.TryParse(cost.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out var parsedCost) || parsedCost < 0) Error("cost", "Enter a non-negative cost price.");
             if (!decimal.TryParse(price.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out var parsedPrice) || parsedPrice < 0) Error("price", "Enter a non-negative selling price.");
             if (!int.TryParse(stock.Text, out var parsedStock) || parsedStock < 0) Error("stock", "Enter a non-negative whole number.");
+            if (!int.TryParse(minimum.Text, out var parsedMinimum) || parsedMinimum < 0) Error("minimum", "Enter a non-negative whole number.");
             var invalid = errors.FirstOrDefault(pair => pair.Value.Visibility == Visibility.Visible);
             if (invalid.Value != null) { controls[invalid.Key].BringIntoView(); controls[invalid.Key].Focus(); return false; }
             var previousImagePath = imagePath;
@@ -183,10 +188,11 @@ public partial class ProductsView
             try
             {
                 if (uploaded != null) imagePath = createdImage = SaveImage(uploaded);
-                var product = new Entry(Clean(name.Text), code, itemSku, CanonicalCategory((string)group.SelectedItem, stagedCategories),
-                    CanonicalUnit((string)unit.SelectedItem), parsedCost, parsedPrice, editing ? existing!.Stock : parsedStock,
+                var product = new ProductRecord(Clean(name.Text), code, itemSku, CanonicalCategory((string)group.SelectedItem!, stagedCategories),
+                    CanonicalUnit((string)unit.SelectedItem!), parsedCost, parsedPrice, editing ? existing!.Stock : parsedStock,
                     active.SelectedIndex == 0, photoIndex) { Id = editing ? existing!.Id : Guid.NewGuid(), ImagePath = imagePath,
-                    CheckoutBarcode = editing ? existing!.CheckoutBarcode : null };
+                    CheckoutBarcode = editing ? existing!.CheckoutBarcode : null,
+                    TrackInventory = tracked.IsChecked == true, MinimumStock = parsedMinimum };
                 var updated = editing ? entries.Select(item => item.Id == existing!.Id ? product : item).ToArray() : entries.Append(product).ToArray();
                 if (!CommitCatalog(updated, stagedCategories)) { saveError.Text = "Changes could not be saved. Your entered values are retained."; return false; }
                 committed = true;

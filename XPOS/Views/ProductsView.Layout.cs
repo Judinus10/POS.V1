@@ -1,3 +1,4 @@
+using Xpos.UI.Models;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -82,7 +83,7 @@ public partial class ProductsView
         DockPanel.SetDock(stats, Dock.Top);
         root.Children.Add(stats);
 
-        var filters = GridOf(2.73, 1.11, 1);
+        var filters = GridOf(2.25, 1.05, 1, 1);
         filters.Height = 43;
         filters.Margin = new Thickness(0, 0, 0, 16);
         DockPanel.SetDock(filters, Dock.Top);
@@ -112,7 +113,9 @@ public partial class ProductsView
         status.SelectedIndex = 0;
         AutomationProperties.SetName(status, "Filter by status");
         status.Margin = new Thickness(0);
-        Place(filters, FilterField(status, FilterIcon), 2);
+        Place(filters, FilterField(status, FilterIcon), 2, new Thickness(0, 0, 12, 0));
+        AutomationProperties.SetName(stockFilter, "Filter by stock availability");
+        Place(filters, FilterField(stockFilter, DashboardIcons.Box), 3);
 
         var bottom = new DockPanel { Margin = new Thickness(4, 12, 0, 6) };
         DockPanel.SetDock(bottom, Dock.Bottom);
@@ -140,7 +143,7 @@ public partial class ProductsView
         return root;
     }
 
-    private Grid BuildTableHeader(Entry[] entriesOnPage)
+    private Grid BuildTableHeader(ProductRecord[] entriesOnPage)
     {
         var grid = GridOf(Widths);
         grid.Background = Paint("#F1F3F6");
@@ -175,7 +178,7 @@ public partial class ProductsView
         return grid;
     }
 
-    private Border BuildRow(Entry entry, int number)
+    private Border BuildRow(ProductRecord entry, int number)
     {
         var grid = GridOf(Widths);
         grid.MinHeight = 50;
@@ -224,7 +227,12 @@ public partial class ProductsView
         var numbers = new[] { entry.Cost.ToString("N2"), entry.Price.ToString("N2"), entry.Stock.ToString() };
         for (var i = 0; i < numbers.Length; i++)
         {
-            var value = Text(numbers[i], 12, i == 1, margin: new Thickness(0, 0, 4, 0));
+            var value = Text(i == 2 && !entry.TrackInventory ? "—" : numbers[i], 12, i == 1, margin: new Thickness(0, 0, 4, 0));
+            if (i == 2 && entry.TrackInventory)
+            {
+                if (entry.Stock == 0) { value.Foreground = Paint("#AD2325"); value.ToolTip = "Out of Stock"; }
+                else if (entry.Stock <= entry.MinimumStock) { value.Foreground = Paint("#AF6500"); value.ToolTip = $"Low Stock · minimum {entry.MinimumStock}"; }
+            }
             value.TextAlignment = TextAlignment.Right;
             Place(grid, value, 6 + i);
         }
@@ -249,8 +257,8 @@ public partial class ProductsView
             menu.Items.Add(item);
         }
         MenuAction("View Product Details", () => ShowProductDetails(entry));
-        menu.Items.Add(new MenuItem { Header = "Adjust Stock — Part 2", IsEnabled = false });
-        menu.Items.Add(new MenuItem { Header = "Stock History — Part 2", IsEnabled = false });
+        MenuAction("Adjust Stock", () => AdjustStock(entry));
+        MenuAction("Stock History", () => ShowStockHistory(entry));
         MenuAction("Duplicate Product", () => Edit(entry, duplicate: true));
         menu.Items.Add(new Separator());
         MenuAction(entry.Active ? "Deactivate" : "Activate", () => ToggleStatus(entry));

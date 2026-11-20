@@ -1,3 +1,4 @@
+using Xpos.UI.Models;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -25,7 +26,7 @@ public partial class ProductsView
                 Ui.Notice($"Use the CSV headers: {string.Join(", ", Columns)}.");
                 return;
             }
-            var imported = new List<Entry>();
+            var imported = new List<ProductRecord>();
             var barcodes = entries.Where(item => item.Barcode.Length > 0).Select(item => item.Barcode).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var skus = entries.Where(item => item.Sku.Length > 0).Select(item => item.Sku).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var record = 1;
@@ -44,7 +45,7 @@ public partial class ProductsView
                 if ((cell[1].Length > 0 && !barcodes.Add(cell[1])) || (cell[2].Length > 0 && !skus.Add(cell[2])))
                     throw new InvalidDataException($"CSV record {record} has a duplicate barcode or SKU.");
                 var category = CanonicalCategory(cell[3], imported.Select(item => item.Category));
-                imported.Add(new Entry(Clean(cell[0]), cell[1], cell[2], category, CanonicalUnit(cell[4]), cost, price, stock, active));
+                imported.Add(new ProductRecord(Clean(cell[0]), cell[1], cell[2], category, CanonicalUnit(cell[4]), cost, price, stock, active));
             }
             if (imported.Count > 0 && CommitCatalog(entries.Concat(imported))) ResetPage();
         }

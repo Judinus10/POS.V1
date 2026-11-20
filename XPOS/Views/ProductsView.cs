@@ -1,3 +1,4 @@
+using Xpos.UI.Models;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -13,15 +14,7 @@ namespace Xpos.UI.Views;
 
 public partial class ProductsView : UserControl
 {
-    private record Entry(string Name, string Barcode, string Sku, string Category, string Unit,
-        decimal Cost, decimal Price, int Stock, bool Active, int Photo = 0)
-    {
-        public Guid Id { get; init; } = Guid.NewGuid();
-        public string? ImagePath { get; init; }
-        public string? CheckoutBarcode { get; init; } = LegacyCheckoutBarcode(Barcode);
-    }
-
-    private readonly List<Entry> entries =
+    private readonly List<ProductRecord> entries =
     [
         new("Milk Powder 400 g", "8901234560012", "MILK-400", "Dairy", "Pack", 1050, 1250, 42, true, 1),
         new("Bread (Loaf)", "8901234560013", "BREAD", "Bakery", "Piece", 180, 220, 18, true, 2),
@@ -36,6 +29,7 @@ public partial class ProductsView : UserControl
     private readonly TextBox search = new();
     private readonly ComboBox categories = new();
     private readonly ComboBox status = new();
+    private readonly ComboBox stockFilter = new() { ItemsSource = new[] { "All Stock", "In Stock", "Low Stock", "Out of Stock" }, SelectedIndex = 0 };
     private readonly ComboBox pageSize = new() { ItemsSource = new[] { 8, 16, 24 }, SelectedIndex = 0 };
     private readonly StackPanel rows = new();
     private readonly StackPanel paging = new() { Orientation = Orientation.Horizontal };
@@ -50,17 +44,19 @@ public partial class ProductsView : UserControl
     public ProductsView()
     {
         LoadCatalog();
-        selectedBarcode = entries.FirstOrDefault() is Entry first ? Key(first) : null;
+        selectedBarcode = entries.FirstOrDefault() is ProductRecord first ? Key(first) : null;
         Content = Build();
         RefreshCategories();
         search.TextChanged += (_, _) => ResetPage();
         categories.SelectionChanged += (_, _) => ResetPage();
         status.SelectionChanged += (_, _) => ResetPage();
+        stockFilter.SelectionChanged += (_, _) => ResetPage();
         pageSize.SelectionChanged += (_, _) => ResetPage();
         Refresh();
+        Loaded += (_, _) => { LoadCatalog(); RefreshCategories(); Refresh(); };
     }
 
-    private static string Key(Entry entry) => entry.Id.ToString("N");
+    private static string Key(ProductRecord entry) => entry.Id.ToString("N");
 
     private void ResetPage()
     {
@@ -76,6 +72,9 @@ public partial class ProductsView : UserControl
         categories.SelectedItem = names.Contains(current) ? current : names[0];
     }
 
+    private bool MatchesStockFilter(ProductRecord item) => stockFilter.SelectedIndex <= 0 ||
+        InventoryCatalog.StockState(item) == stockFilter.SelectedItem as string;
+
     private void Refresh()
     {
         counts[0].Text = entries.Count.ToString("N0");
@@ -87,6 +86,7 @@ public partial class ProductsView : UserControl
         var visible = entries.Where(item =>
             (categories.SelectedIndex <= 0 || CategoryKey(item.Category) == CategoryKey(categories.SelectedItem as string ?? "")) &&
             (status.SelectedIndex <= 0 || item.Active == (status.SelectedIndex == 1)) &&
+            MatchesStockFilter(item) &&
             new[] { item.Name, item.Barcode, item.Sku }.Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
         var size = (int)(pageSize.SelectedItem ?? 8);
         var pages = Math.Max(1, (visible.Length + size - 1) / size);

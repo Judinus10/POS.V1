@@ -1,3 +1,4 @@
+using Xpos.UI.Models;
 using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -33,8 +34,10 @@ public partial class ProductsView
             using var resized = new SKBitmap(width, height);
             using var canvas = new SKCanvas(resized);
             canvas.Clear(SKColors.Transparent);
-            using var paint = new SKPaint { IsAntialias = true, FilterQuality = SKFilterQuality.High };
-            canvas.DrawBitmap(bitmap, new SKRect(0, 0, width, height), paint);
+            using var paint = new SKPaint { IsAntialias = true };
+            using var sourceImage = SKImage.FromBitmap(bitmap);
+            canvas.DrawImage(sourceImage, new SKRect(0, 0, width, height),
+                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None), paint);
             canvas.Flush();
             using var image = SKImage.FromBitmap(resized);
             using var output = image.Encode(SKEncodedImageFormat.Png, 100);
@@ -59,7 +62,7 @@ public partial class ProductsView
         return image;
     }
 
-    private ImageSource? ProductImage(Entry entry)
+    private ImageSource? ProductImage(ProductRecord entry)
     {
         var key = $"{entry.Id}:{entry.ImagePath}:{entry.Photo}";
         if (imageCache.TryGetValue(key, out var cached)) return cached;

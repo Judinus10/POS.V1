@@ -1,3 +1,4 @@
+using Xpos.UI.Models;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -48,7 +49,7 @@ public partial class ProductsView
         return dialog.ShowDialog() == true;
     }
 
-    private void ShowProductDetails(Entry entry)
+    private void ShowProductDetails(ProductRecord entry)
     {
         var panel = new StackPanel();
         var image = ProductImage(entry);

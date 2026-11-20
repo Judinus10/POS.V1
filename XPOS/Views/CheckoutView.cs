@@ -44,6 +44,7 @@ public partial class CheckoutView : UserControl
     private bool sampleCart;
     private bool completingSale;
     private bool processingScan;
+    private Guid saleOperationId = Guid.NewGuid();
     private string category = "All Items";
     private string payment = "Cash";
     private int? selection;
@@ -248,6 +249,7 @@ public partial class CheckoutView : UserControl
 
     private void Clear()
     {
+        saleOperationId = Guid.NewGuid();
         cart.Clear();
         discounts.Clear();
         billDiscount = 0;
@@ -277,6 +279,9 @@ public partial class CheckoutView : UserControl
                 Ui.Notice("Add an item before completing the sale.");
                 return;
             }
+            RefreshInventoryContext();
+            foreach (var group in cart.GroupBy(line => line.Id))
+                if (!CanSetProductQuantity(group.First().Product, group.Count())) return;
             if (payment == "Cash" && (!decimal.TryParse(cashValue.Text, out var amount) || amount < Total()))
             {
                 Ui.Notice("Enter enough cash to cover the total.");
@@ -292,7 +297,11 @@ public partial class CheckoutView : UserControl
             {
                 var items = string.Join(", ", cart.GroupBy(item => item.Id)
                     .Select(line => $"{line.Count()} × {line.First().Product.Name}"));
-                customers.CompleteSale(customerId, Total(), items, cart.Count);
+                StockSaleLine[] stockLines = cart.GroupBy(line => line.Product.Barcode)
+                    .Select(group => (Stock: InventoryFor(group.First().Product), Quantity: group.Count()))
+                    .Where(line => line.Stock != null)
+                    .Select(line => new StockSaleLine(line.Stock!.Id, line.Quantity)).ToArray();
+                customers.CompleteSale(customerId, Total(), items, cart.Count, stockLines, saleOperationId, inventoryTracking);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
             {
@@ -301,6 +310,8 @@ public partial class CheckoutView : UserControl
             }
             Clear();
             cashValue.Clear();
+            RefreshInventoryContext();
+            RefreshProducts();
             search.Focus();
         }
         finally

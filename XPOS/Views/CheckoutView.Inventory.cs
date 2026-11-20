@@ -20,6 +20,7 @@ public partial class CheckoutView
             inventorySource = navigation.Items.OfType<NavigationPage>()
                 .Select(page => page.View).OfType<ProductsView>().FirstOrDefault();
 
+        inventorySource?.RefreshInventorySnapshot();
         PopulateCategories();
         var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "CompylX", "XPOS", "settings.json");
@@ -80,7 +81,7 @@ public partial class CheckoutView
             Ui.Notice("This product is unavailable.");
             return false;
         }
-        if (!inventoryTracking || stock == null) return true;
+        if (!inventoryTracking || stock == null || !stock.TrackInventory) return true;
         if (quantity > stock.Stock)
         {
             Ui.Notice(stock.Stock <= 0 ? "Out of Stock" : $"Only {stock.Stock} units are available.");

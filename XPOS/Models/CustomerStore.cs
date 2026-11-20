@@ -18,8 +18,10 @@ public record CustomerPurchase(Guid CustomerId, string Receipt, DateTime At, dec
     public int? ItemCount { get; init; }
 }
 public record CustomerMessageDraft(DateTime At, string Channel, string Recipient);
+public record CompletedSaleOperation(Guid Id, int Receipt, string Fingerprint);
 public record CustomerData(Customer[] Customers, CustomerPurchase[] Purchases, decimal SpendPerPoint, int NextReceipt)
 {
+    public CompletedSaleOperation[] CompletedSales { get; init; } = [];
     public bool SampleDataAdded { get; init; }
     public bool LoyaltyEnabled { get; init; } = true;
     public bool RoundPointsToNearest { get; init; }
@@ -28,95 +30,110 @@ public record CustomerData(Customer[] Customers, CustomerPurchase[] Purchases, d
 
 public sealed class CustomerStore
 {
-    private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CompylX", "XPOS", "customers.json");
-
     private CustomerData data = new([], [], 100m, 1249);
     private bool loaded;
     private bool failed;
-
+    public event Action? Changed;
     public CustomerData Data
     {
-        get { EnsureLoaded(); return data; }
+        get
+        {
+            EnsureLoaded();
+            try { data = LocalPosStore.Read("customers", () => data); failed = false; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { failed = true; }
+            return data;
+        }
     }
-
-    public event Action? Changed;
-    public bool IsAvailable { get { EnsureLoaded(); return !failed; } }
+    public bool IsAvailable { get { _ = Data; return !failed; } }
 
     private void EnsureLoaded()
     {
-        if (loaded)
-            return;
+        if (loaded) return;
         loaded = true;
         try
         {
-            if (File.Exists(FilePath))
-                data = JsonSerializer.Deserialize<CustomerData>(File.ReadAllText(FilePath))
-                    ?? throw new JsonException("The customer data file is empty.");
-            if (!data.SampleDataAdded && data.Customers.Length == 0 && data.Purchases.Length == 0)
-                Save(CreateSampleData(data));
+            data = LocalPosStore.Update(document =>
+            {
+                var current = document.Get("customers", () => data);
+                if (!current.SampleDataAdded && current.Customers.Length == 0 && current.Purchases.Length == 0)
+                    current = CreateSampleData(current);
+                if (!document.Contains("customers") || current.SampleDataAdded != document.Get("customers", () => data).SampleDataAdded)
+                    document.Set("customers", current);
+                return current;
+            });
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
-        {
-            failed = true;
-        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { failed = true; }
     }
 
-    public void SaveCustomer(Customer customer)
+    private void Change(Func<CustomerData, CustomerData> change)
     {
         EnsureLoaded();
-        if (data.Customers.Any(item => item.Id != customer.Id &&
-            Digits(item.Phone) == Digits(customer.Phone) && Digits(customer.Phone).Length > 0))
-            throw new InvalidOperationException("That phone number is already assigned to a customer.");
-        var people = data.Customers.Any(item => item.Id == customer.Id)
-            ? data.Customers.Select(item => item.Id == customer.Id ? customer : item).ToArray()
-            : data.Customers.Append(customer).ToArray();
-        Save(data with { Customers = people });
+        data = LocalPosStore.Update(document =>
+        {
+            var current = document.Get("customers", () => data);
+            var updated = change(current);
+            document.Set("customers", updated);
+            return updated;
+        });
+        failed = false;
         Changed?.Invoke();
     }
 
-    public void SetSpendPerPoint(decimal amount)
+    public void SaveCustomer(Customer customer) => Change(current =>
     {
-        SetLoyalty(amount > 0, amount, Data.RoundPointsToNearest);
-    }
+        if (current.Customers.Any(item => item.Id != customer.Id && Digits(item.Phone) == Digits(customer.Phone) && Digits(customer.Phone).Length > 0))
+            throw new InvalidOperationException("That phone number is already assigned to a customer.");
+        return current with { Customers = current.Customers.Any(item => item.Id == customer.Id)
+            ? current.Customers.Select(item => item.Id == customer.Id ? customer : item).ToArray()
+            : [.. current.Customers, customer] };
+    });
 
+    public void SetSpendPerPoint(decimal amount) => SetLoyalty(amount > 0, amount, Data.RoundPointsToNearest);
     public void SetLoyalty(bool enabled, decimal amount, bool roundToNearest)
     {
-        if (amount < 0 || (enabled && amount == 0))
-            throw new InvalidOperationException("Enter an amount greater than zero to enable points.");
-        Save(Data with { SpendPerPoint = amount, LoyaltyEnabled = enabled, RoundPointsToNearest = roundToNearest });
-        Changed?.Invoke();
+        if (amount < 0 || (enabled && amount == 0)) throw new InvalidOperationException("Enter an amount greater than zero to enable points.");
+        Change(current => current with { SpendPerPoint = amount, LoyaltyEnabled = enabled, RoundPointsToNearest = roundToNearest });
     }
+    public void RecordMessageDraft(string channel, string recipient) => Change(current => current with
+        { MessageDrafts = [.. current.MessageDrafts, new CustomerMessageDraft(DateTime.Now, channel, recipient)] });
 
-    public void RecordMessageDraft(string channel, string recipient)
-    {
-        var entry = new CustomerMessageDraft(DateTime.Now, channel, recipient);
-        Save(Data with { MessageDrafts = [.. Data.MessageDrafts, entry] });
-        Changed?.Invoke();
-    }
-
-    public int CompleteSale(Guid? customer, decimal total, string items, int? itemCount = null)
+    public int CompleteSale(Guid? customer, decimal total, string items, int? itemCount = null,
+        IReadOnlyList<StockSaleLine>? stockLines = null, Guid? operationId = null, bool applyInventory = true)
     {
         EnsureLoaded();
-        var receipt = data.NextReceipt;
-        var purchases = data.Purchases;
-        if (customer is Guid id)
+        if (total < 0) throw new InvalidOperationException("Sale total cannot be negative.");
+        var operation = operationId ?? Guid.NewGuid();
+        var lines = stockLines?.OrderBy(line => line.ProductId).ToArray() ?? [];
+        var payload = JsonSerializer.Serialize(new { customer, total, items, itemCount, lines, applyInventory });
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(payload)));
+        var result = LocalPosStore.Update(document =>
         {
-            if (!data.Customers.Any(item => item.Id == id))
-                throw new InvalidOperationException("Select an existing customer.");
-            var earned = data.LoyaltyEnabled && data.SpendPerPoint > 0 ? Math.Max(0, total) / data.SpendPerPoint : 0;
-            var points = checked((int)(data.RoundPointsToNearest
-                ? decimal.Round(earned, 0, MidpointRounding.AwayFromZero) : decimal.Floor(earned)));
-            var purchase = new CustomerPurchase(id, $"RCP-{receipt:D6}", DateTime.Now, total, points, items)
+            var current = document.Get("customers", () => data);
+            var repeated = current.CompletedSales.FirstOrDefault(sale => sale.Id == operation);
+            if (repeated != null)
             {
-                ItemCount = itemCount
-            };
-            purchases = [.. purchases, purchase];
-        }
-        Save(data with { Purchases = purchases, NextReceipt = checked(receipt + 1) });
-        if (customer.HasValue)
-            Changed?.Invoke();
-        return receipt;
+                if (repeated.Fingerprint != fingerprint) throw new InvalidOperationException("This sale was already saved with different contents. Start a new bill.");
+                return (Receipt: repeated.Receipt, Data: current);
+            }
+            var receipt = current.NextReceipt;
+            var purchases = current.Purchases;
+            if (customer is Guid id)
+            {
+                if (!current.Customers.Any(item => item.Id == id)) throw new InvalidOperationException("Select an existing customer.");
+                var earned = current.LoyaltyEnabled && current.SpendPerPoint > 0 ? total / current.SpendPerPoint : 0;
+                var points = checked((int)(current.RoundPointsToNearest ? decimal.Round(earned, 0, MidpointRounding.AwayFromZero) : decimal.Floor(earned)));
+                purchases = [.. purchases, new CustomerPurchase(id, $"RCP-{receipt:D6}", DateTime.Now, total, points, items) { ItemCount = itemCount }];
+            }
+            InventoryCatalog.ApplySale(document, lines, $"RCP-{receipt:D6}", InventoryCatalog.CurrentOperator, operation, applyInventory);
+            var updated = current with { Purchases = purchases, NextReceipt = checked(receipt + 1),
+                CompletedSales = [.. current.CompletedSales, new CompletedSaleOperation(operation, receipt, fingerprint)] };
+            document.Set("customers", updated);
+            return (Receipt: receipt, Data: updated);
+        });
+        data = result.Data;
+        failed = false;
+        if (customer.HasValue) Changed?.Invoke();
+        return result.Receipt;
     }
 
     private static CustomerData CreateSampleData(CustomerData current)
@@ -228,26 +245,6 @@ public sealed class CustomerStore
             new CustomerPurchase(new Guid("bb066c8b-6187-56ea-8a51-a1924f1b0d9a"), "DEMO-900070", DateTime.Today.AddDays(-18).AddHours(12), 1200.00m, 12, "Sample grocery purchase") { ItemCount = 6 }
         ];
         return current with { Customers = people, Purchases = purchases, SampleDataAdded = true };
-    }
-
-    private void Save(CustomerData updated)
-    {
-        if (!IsAvailable)
-            throw new InvalidOperationException("Customer data could not be loaded. Restore the data file before saving.");
-
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(updated));
-            File.Move(temporary, FilePath, overwrite: true);
-            data = updated;
-        }
-        finally
-        {
-            if (File.Exists(temporary))
-                File.Delete(temporary);
-        }
     }
 
     public static string Digits(string phone) => new(phone.Where(character => character is >= '0' and <= '9').ToArray());
