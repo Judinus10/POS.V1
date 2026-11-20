@@ -10,17 +10,19 @@ public sealed partial class ReportsView
 {
     private static readonly Brush LineBrush = Paint("#E1E6EB");
 
-    private static UIElement BuildTrend(decimal net)
+    private UIElement BuildTrend(decimal net)
     {
         var panel = new StackPanel();
         panel.Children.Add(Heading("Sales Trend", TrendIcon, 18));
         var canvas = new Canvas { Width = 540, Height = 172 };
         const double left = 56, top = 12, width = 467, height = 125;
+        var buckets = actualReport ? Enumerable.Range(0, 10).Select(i => completed.Where(r => r.At.Hour * 10 / 24 == i).Sum(r => r.Pricing.Total)).ToArray() : [];
+        var axisMaximum = actualReport ? Math.Max(1m, buckets.DefaultIfEmpty(0).Max()) : 8000m;
         for (var row = 0; row <= 4; row++)
         {
             var y = top + row * height / 4;
             ShapeLine(canvas, left, y, left + width, y, row == 4 ? Paint("#C6CCD4") : LineBrush);
-            var label = Text((8000 - row * 2000).ToString("N0"), 11);
+            var label = Text((axisMaximum * (4 - row) / 4).ToString("N0"), 11);
             label.Width = 45;
             label.TextAlignment = TextAlignment.Right;
             Plot(canvas, label, 0, y - 8);
@@ -31,11 +33,11 @@ public sealed partial class ReportsView
         {
             var x = left + 6 + index * (width - 12) / 9;
             ShapeLine(canvas, x, top, x, baseline, LineBrush);
-            var label = Text(SampleDay.AddHours(8 + index).ToString("hh tt"), 11);
+            var label = Text((actualReport ? SampleDay.AddHours(index * 24 / 10) : SampleDay.AddHours(8 + index)).ToString("hh tt"), 11);
             label.Width = 48;
             label.TextAlignment = TextAlignment.Center;
             Plot(canvas, label, x - 24, baseline + 7);
-            return new Point(x, baseline - sample * (double)(net / 24320m) / 8000 * height);
+            return new Point(x, baseline - (actualReport ? (double)(buckets[index] / axisMaximum) : sample * (double)(net / 24320m) / 8000) * height);
         }).ToArray();
 
         if (net > 0)

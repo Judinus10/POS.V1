@@ -1,29 +1,21 @@
-using System.Windows;
 using System.Windows.Media;
-
 namespace Xpos.UI.Views;
-
 internal sealed record OfferProduct(string Name, string Barcode, string Sku, decimal Price, bool Active, ImageSource? Image)
 {
-    public override string ToString() => Name;
+    public Guid Id { get; init; }
+    public int Stock { get; init; }
+    public bool TrackInventory { get; init; }
+    public override string ToString() => $"{Name} · LKR {Price:N2} · {(TrackInventory ? $"Stock: {Stock}" : "Not tracked")}";
 }
-
 public partial class ProductsView
 {
-    internal IReadOnlyList<OfferProduct> OfferProducts => entries.Select(entry =>
+    internal IReadOnlyList<OfferProduct> OfferProducts
     {
-        ImageSource? image = null;
-        if (entry.Photo > 0)
+        get
         {
-            var brush = new ImageBrush(reference)
-            {
-                Viewbox = new Rect(347d / 1585, (407d + (entry.Photo - 1) * 59) / 992, 76d / 1585, 55d / 992),
-                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
-                Stretch = Stretch.Uniform
-            };
-            var square = new RectangleGeometry(new Rect(0, 0, 55, 43));
-            image = new DrawingImage(new GeometryDrawing(brush, null, square));
+            LoadCatalog();
+            return entries.Select(p => new OfferProduct(p.Name, p.Barcode, p.Sku, p.Price, p.Active, ProductImage(p))
+                { Id = p.Id, Stock = p.Stock, TrackInventory = p.TrackInventory }).ToArray();
         }
-        return new OfferProduct(entry.Name, entry.Barcode, entry.Sku, entry.Price, entry.Active, image);
-    }).ToArray();
+    }
 }

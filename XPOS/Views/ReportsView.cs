@@ -7,6 +7,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using Microsoft.Win32;
 using Xpos.UI.Controls;
+using Xpos.UI.Models;
 
 namespace Xpos.UI.Views;
 
@@ -46,6 +47,7 @@ public sealed partial class ReportsView : UserControl
     public ReportsView()
     {
         Content = new ScrollViewer { Content = Build(), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        Loaded += (_, _) => { LoadCompletedReport(); Refresh(); };
         Refresh();
     }
 
@@ -129,6 +131,7 @@ public sealed partial class ReportsView : UserControl
             Ui.Notice("Choose a valid start and end date.");
             return;
         }
+        if (LoadCompletedReport()) { selectedReport = Math.Max(0, reportType.SelectedIndex); Refresh(); return; }
         report = start.Date <= SampleDay && end.Date >= SampleDay
             ? PreviewPayments.Where(row => payment.SelectedIndex <= 0 || row.Name == payment.SelectedItem as string).ToArray()
             : [];
@@ -237,7 +240,7 @@ public sealed partial class ReportsView : UserControl
             3 => ["Date", "Transactions", "Net Sales (LKR)"],
             _ => ["Cashier", "Transactions", "Net Sales (LKR)"]
         };
-        string[][] rows = report.Length == 0 ? [] : selectedReport switch
+        string[][] rows = actualReport ? ActualBreakdown(net) : report.Length == 0 ? [] : selectedReport switch
         {
             1 when report.Length == PreviewPayments.Length =>
                 [["Milk Powder 400 g", "8", "10,000.00"], ["Cooking Oil 1 L", "7", "8,260.00"], ["Bread (Loaf)", "12", "2,640.00"]],
@@ -251,7 +254,7 @@ public sealed partial class ReportsView : UserControl
         foreach (var row in rows)
             content.Children.Add(TableRow([1.6, 1, 1.2], row));
         if (rows.Length == 0)
-            content.Children.Add(Text("No preview data for this filter", 14));
+            content.Children.Add(Text(actualReport ? "No completed sales for this filter" : "No preview data for this filter", 14));
         exportRows = [headers, .. rows];
         return Panel(content);
     }
@@ -264,7 +267,7 @@ public sealed partial class ReportsView : UserControl
         try
         {
             File.WriteAllLines(dialog.FileName, exportRows.Select(row =>
-                string.Join(",", row.Select(cell => "\"" + cell.Replace("\"", "\"\"") + "\""))));
+                string.Join(",", row.Select(CustomerRules.CsvCell))));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

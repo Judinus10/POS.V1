@@ -183,6 +183,7 @@ public partial class CheckoutView
 
     private void Refresh()
     {
+        UpdatePromotions();
         var selectedCustomer = customers.Data.Customers.FirstOrDefault(item => item.Id == customerId);
         var customerName = selectedCustomer is null ? "" : $"   |   {selectedCustomer.Name}";
         receiptLabel.Text = $"Receipt: RCP-{customers.Data.NextReceipt:D6}   |   Cashier: Operator{customerName}";
@@ -209,9 +210,18 @@ public partial class CheckoutView
             var productName = Label(product.Name, 13);
             productName.TextWrapping = TextWrapping.Wrap;
             Place(row, productName, 1, spacing);
-            var price = Label(Money(product.Price), 13);
-            price.TextAlignment = TextAlignment.Right;
-            Place(row, price, 2, new Thickness(2, 9, 8, 9));
+            var priced = pricedBill.Lines.First(p => p.Key == line.Key);
+            productName.Text = priced.Name;
+            var prices = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            if (priced.OfferId.HasValue)
+            {
+                var original = Label(Money(priced.OriginalUnitPrice), 11, color: Paint("#667067"));
+                original.TextDecorations = TextDecorations.Strikethrough; original.TextAlignment = TextAlignment.Right; prices.Children.Add(original);
+                productName.Text += "  · Offer"; productName.ToolTip = priced.OfferName;
+            }
+            var price = Label(Money(priced.FinalUnitPrice), 13, priced.OfferId.HasValue);
+            price.TextAlignment = TextAlignment.Right; prices.Children.Add(price);
+            Place(row, prices, 2, new Thickness(2, 5, 8, 5));
             var quantity = Columns(1, 1.2, 1);
             var fewer = CreateButton("−", () => AdjustQuantity(line.Key, -1));
             var more = CreateButton("+", () => AdjustQuantity(line.Key, 1));
@@ -259,7 +269,7 @@ public partial class CheckoutView
         if (groups.Length == 0)
             cartRows.Children.Add(Label("Cart is empty", 14));
 
-        var subtotal = cart.Sum(line => line.Product.Price);
+        var subtotal = pricedBill.Subtotal;
         totals.Children.Clear();
         AddTotal("Items", $"{groups.Length} {(groups.Length == 1 ? "product" : "products")} · {cart.Count} {(cart.Count == 1 ? "unit" : "units")}");
         AddTotal("Subtotal", Money(subtotal));

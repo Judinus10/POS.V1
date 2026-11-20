@@ -1,0 +1,38 @@
+using Xpos.UI.Models;
+using Xpos.UI.Controls;
+using System.Windows.Threading;
+
+namespace Xpos.UI.Views;
+
+public partial class CheckoutView
+{
+    private SaleQuote pricedBill = new([], 0, [], 0, 0, 0, 0);
+    private string? pricingError;
+    private void UpdatePromotions()
+    {
+        var inputs = cart.GroupBy(p => p.Id).Select(group =>
+        {
+            var item = group.First().Product; var managed = InventoryFor(item);
+            return new PricingInput(group.Key, managed?.Id, item.Barcode, item.Name, item.Category,
+                group.Count(), item.Price, discounts.GetValueOrDefault(group.Key), discounts.GetValueOrDefault(group.Key) > 0);
+        }).ToArray();
+        try { pricedBill = PromotionStore.Quote(inputs, billDiscount); pricingError = null; }
+        catch (Exception error)
+        {
+            pricingError = error.Message;
+            pricedBill = PricingEngine.Quote(inputs.Select(p => p with { ProductId = null }).ToArray(), billDiscount,
+                new ProductCatalog([], []), new PromotionCatalog([], TimeZoneInfo.Local.Id), DateTimeOffset.UtcNow);
+        }
+    }
+    private void WatchPromotions()
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) =>
+        {
+            if (!IsVisible || cart.Count == 0 || completingSale) return;
+            var before = PricingEngine.Signature(pricedBill); UpdatePromotions();
+            if (before != PricingEngine.Signature(pricedBill)) Refresh();
+        };
+        Loaded += (_, _) => timer.Start(); Unloaded += (_, _) => timer.Stop();
+    }
+}

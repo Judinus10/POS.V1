@@ -106,13 +106,13 @@ public sealed partial class CustomerStore
         { MessageDrafts = [.. current.MessageDrafts, new CustomerMessageDraft(DateTime.Now, channel, recipient)] });
 
     public int CompleteSale(Guid? customer, decimal total, string items, int? itemCount = null,
-        IReadOnlyList<StockSaleLine>? stockLines = null, Guid? operationId = null, bool applyInventory = true, string? paymentMethod = null)
+        IReadOnlyList<StockSaleLine>? stockLines = null, Guid? operationId = null, bool applyInventory = true, string? paymentMethod = null, SaleQuote? pricing = null)
     {
         EnsureLoaded();
         if (total < 0) throw new InvalidOperationException("Sale total cannot be negative.");
         var operation = operationId ?? Guid.NewGuid();
         var lines = stockLines?.OrderBy(line => line.ProductId).ToArray() ?? [];
-        var payload = paymentMethod == null ? JsonSerializer.Serialize(new { customer, total, items, itemCount, lines, applyInventory }) :
+        var payload = pricing != null ? JsonSerializer.Serialize(new { customer, total, items, itemCount, lines, applyInventory, paymentMethod, pricing }) : paymentMethod == null ? JsonSerializer.Serialize(new { customer, total, items, itemCount, lines, applyInventory }) :
             JsonSerializer.Serialize(new { customer, total, items, itemCount, lines, applyInventory, paymentMethod });
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(payload)));
         var result = LocalPosStore.Update(document =>
@@ -141,6 +141,15 @@ public sealed partial class CustomerStore
                     { ItemCount = itemCount, PaymentMethod = paymentMethod }];
                 if (points > 0) loyalty = [.. loyalty, new LoyaltyTransaction(Guid.NewGuid(), id, at,
                     $"RCP-{receipt:D6}", "Earned", points, balance, operation)];
+            }
+            if (pricing != null)
+            {
+                var expectedStock = pricing.Inputs.Where(p => p.ProductId.HasValue).GroupBy(p => p.ProductId!.Value)
+                    .ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity));
+                var actualStock = lines.GroupBy(p => p.ProductId).ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity));
+                if (expectedStock.Count != actualStock.Count || expectedStock.Any(p => !actualStock.TryGetValue(p.Key, out var qty) || qty != p.Value))
+                    throw new InvalidOperationException("Product quantities do not match the priced bill.");
+                PromotionStore.Commit(document, pricing, total, paymentMethod ?? "Other", receipt, operation, customer);
             }
             InventoryCatalog.ApplySale(document, lines, $"RCP-{receipt:D6}", InventoryCatalog.CurrentOperator, operation, applyInventory);
             var updated = current with { Purchases = purchases, LoyaltyHistory = loyalty, NextReceipt = checked(receipt + 1),

@@ -6,21 +6,25 @@ using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using Xpos.UI.Controls;
+using Xpos.UI.Models;
 
 namespace Xpos.UI.Views;
 
-public sealed class SalesView : UserControl
+public sealed partial class SalesView : UserControl
 {
     private record Line(string Name, int Quantity, decimal Price)
     {
-        public decimal Total => Quantity * Price;
+        public decimal? SavedTotal { get; init; }
+        public string? OfferText { get; init; }
+        public decimal Total => SavedTotal ?? Quantity * Price;
     }
 
     private record Receipt(int Number, DateTime At, string Payment, Line[] Lines, decimal Discount = 0, decimal? PreviewListTotal = null)
     {
+        public CompletedReceipt? Snapshot { get; init; }
         public string Code => $"RCP-{Number:D6}";
-        public decimal Subtotal => Lines.Sum(line => line.Total);
-        public decimal Total => Subtotal - Discount;
+        public decimal Subtotal => Snapshot?.Pricing.Subtotal ?? Lines.Sum(line => line.Total);
+        public decimal Total => Snapshot?.Pricing.Total ?? Subtotal - Discount;
         public decimal ListTotal => PreviewListTotal ?? Total;
     }
 
@@ -30,7 +34,8 @@ public sealed class SalesView : UserControl
     private static readonly Brush Selected = Paint("#ECF9E4");
     private static readonly double[] ReceiptWidths = [1.08, 1.58, .50, .81, 1.15];
     private static readonly double[] LineWidths = [.3, 1.8, .43, 1, 1];
-    private readonly Receipt[] receipts = BuildSamples();
+    private Receipt[] receipts = BuildSamples();
+    private readonly Dictionary<string, Action<DateTime>> dateWriters = [];
     private readonly HashSet<int> returned = [1212, 1211];
 
     private readonly TextBox query = new();
@@ -55,7 +60,9 @@ public sealed class SalesView : UserControl
     {
         printButton = ProductsView.ActionButton("Reprint Receipt (F8)", Reprint, DashboardIcons.Printer);
         returnButton = ProductsView.ActionButton("Process Return", ProcessReturn, ReturnIcon);
+        LoadSavedReceipts(initial: true);
         Content = BuildLayout();
+        Loaded += (_, _) => { LoadSavedReceipts(); Search(); };
         perPage.SelectionChanged += (_, _) => { page = 0; RefreshList(); };
         PreviewKeyDown += (_, e) =>
         {
@@ -164,6 +171,7 @@ public sealed class SalesView : UserControl
 
     private void Search()
     {
+        LoadSavedReceipts();
         if (from > to)
         {
             Ui.Notice("Choose a valid start and end date.");
@@ -175,7 +183,7 @@ public sealed class SalesView : UserControl
             receipt.At.Date >= from.Date && receipt.At.Date <= to.Date &&
             (payment.SelectedIndex == 0 || receipt.Payment == payment.SelectedItem as string) &&
             (receipt.Code.Contains(key, StringComparison.OrdinalIgnoreCase) ||
-             "Operator".Contains(key, StringComparison.OrdinalIgnoreCase) ||
+             (receipt.Snapshot?.Operator ?? "Operator").Contains(key, StringComparison.OrdinalIgnoreCase) ||
              receipt.Lines.Any(line => line.Name.Contains(key, StringComparison.OrdinalIgnoreCase)))).ToArray();
         page = 0;
         selected = filtered.FirstOrDefault();
@@ -238,7 +246,8 @@ public sealed class SalesView : UserControl
     {
         details.Children.Clear();
         printButton.IsEnabled = selected is not null;
-        returnButton.IsEnabled = selected is not null && !returned.Contains(selected.Number);
+        returnButton.IsEnabled = selected is { Snapshot: null } && !returned.Contains(selected.Number);
+        returnButton.ToolTip = selected?.Snapshot != null ? "Returns for persisted sales require the separate return workflow." : null;
         if (selected is not Receipt receipt)
         {
             details.Children.Add(new Border { Padding = new Thickness(16), Child = Label("Select a receipt", 15) });
@@ -262,7 +271,7 @@ public sealed class SalesView : UserControl
         time.Margin = new Thickness(6, 0, 12, 0);
         metadata.Children.Add(time);
         metadata.Children.Add(Icon("M 16,6 A 4,4 0 1 1 8,6 A 4,4 0 1 1 16,6 M 5,21 V 18 A 7,6 0 0 1 19,18 V 21 Z", 14, Green));
-        var cashier = Label("Cashier: Operator", 12);
+        var cashier = Label("Cashier: " + (receipt.Snapshot?.Operator ?? "Operator"), 12);
         cashier.Margin = new Thickness(6, 0, 0, 0);
         metadata.Children.Add(cashier);
         heading.Children.Add(metadata);
@@ -277,6 +286,9 @@ public sealed class SalesView : UserControl
                 [(i + 1).ToString(), item.Name, item.Quantity.ToString(), item.Price.ToString("N2"), item.Total.ToString("N2")], 27));
         }
 
+        if (receipt.Snapshot != null)
+            foreach (var line in receipt.Snapshot.Pricing.Lines.Where(line => line.DiscountAmount > 0))
+                details.Children.Add(new Border { Padding = new Thickness(10, 3, 10, 3), Child = Label($"{line.Name}: {line.OfferName ?? "Manual discount"} · saved {Money(line.DiscountAmount)}", 12, color: Green) });
         details.Children.Add(DetailTotal("Subtotal", Money(receipt.Subtotal)));
         details.Children.Add(DetailTotal("Discount", $"- {Money(receipt.Discount)}", discount: true));
         details.Children.Add(DetailTotal("Total", Money(receipt.Total), emphasized: true));
@@ -296,7 +308,7 @@ public sealed class SalesView : UserControl
 
     private void ProcessReturn()
     {
-        if (selected is not Receipt receipt || returned.Contains(receipt.Number))
+        if (selected is not Receipt receipt || receipt.Snapshot != null || returned.Contains(receipt.Number))
             return;
         if (MessageBox.Show(Window.GetWindow(this), $"Mark {receipt.Code} as returned in this preview?",
                 "Process Return", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
@@ -315,9 +327,12 @@ public sealed class SalesView : UserControl
             return;
 
         var document = new FlowDocument { FontSize = 12, PagePadding = new Thickness(24) };
-        document.Blocks.Add(new Paragraph(new Run($"XPOS Grocery\n{receipt.Code}\n{receipt.At:dd MMM yyyy, hh:mm tt}\nPreview receipt")));
+        document.Blocks.Add(new Paragraph(new Run($"XPOS Grocery\n{receipt.Code}\n{receipt.At:dd MMM yyyy, hh:mm tt}\n{(receipt.Snapshot == null ? "Preview receipt" : "Completed sale")}")));
         foreach (var item in receipt.Lines)
+        {
             document.Blocks.Add(new Paragraph(new Run($"{item.Quantity} × {item.Name}   {Money(item.Total)}")));
+            if (item.OfferText != null) document.Blocks.Add(new Paragraph(new Run(item.OfferText)));
+        }
         document.Blocks.Add(new Paragraph(new Run($"Subtotal {Money(receipt.Subtotal)}\nDiscount {Money(receipt.Discount)}\nTotal {Money(receipt.Total)}\nPayment: {receipt.Payment}")));
         document.PageWidth = dialog.PrintableAreaWidth;
         document.PageHeight = dialog.PrintableAreaHeight;
@@ -354,7 +369,7 @@ public sealed class SalesView : UserControl
             Sample(1240 - index, 8, 24 - index * 3, index % 2 == 0 ? "Cash" : "Card", 1, index >= 28 ? 280 : index == 27 ? 195 : 200))];
     }
 
-    private static Grid DateField(string name, DateTime date, Action<DateTime> update)
+    private Grid DateField(string name, DateTime date, Action<DateTime> update)
     {
         var container = new Grid();
         var calendar = new Calendar { SelectedDate = date, DisplayDate = date };
@@ -390,6 +405,7 @@ public sealed class SalesView : UserControl
                 e.Handled = true;
             }
         };
+        dateWriters[name] = value => { calendar.SelectedDate = value; calendar.DisplayDate = value; label.Text = value.ToString("dd MMM yyyy"); update(value); };
         container.Children.Add(button);
         container.Children.Add(popup);
         return container;

@@ -12,7 +12,8 @@ public record HeldBill(Guid Id, DateTime HeldAt, IReadOnlyList<Product> Items)
 {
     public string Time => HeldAt.ToString("h:mm tt", CultureInfo.InvariantCulture);
     public int ItemCount => Items.Count;
-    public decimal Total => Items.Sum(item => item.Price);
+    public decimal? SavedTotal { get; init; }
+    public decimal Total => SavedTotal ?? Items.Sum(item => item.Price);
 }
 
 public partial class CheckoutView : UserControl
@@ -76,10 +77,12 @@ public partial class CheckoutView : UserControl
         }
 
         BuildLayout();
+        WatchPromotions();
         Loaded += (_, _) =>
         {
             RefreshInventoryContext();
             RefreshProducts();
+            Refresh();
             search.Focus();
         };
         PreviewKeyDown += OnShortcut;
@@ -198,7 +201,7 @@ public partial class CheckoutView : UserControl
         if (cart.Count == 0)
             return;
         var id = Guid.NewGuid();
-        held.Add(new(id, DateTime.Now, cart.Select(item => item.Product).ToArray()));
+        held.Add(new(id, DateTime.Now, cart.Select(item => item.Product).ToArray()) { SavedTotal = Total() });
         saved[id] = new(cart.ToArray(), new Dictionary<int, decimal>(discounts), billDiscount, customerId);
         Clear();
     }
@@ -229,7 +232,9 @@ public partial class CheckoutView : UserControl
                 AddUnits(product, 1);
         }
         held.Remove(bill);
+        RefreshInventoryContext();
         Refresh();
+        if (bill.SavedTotal.HasValue && bill.SavedTotal.Value != Total()) Ui.Notice("This held bill was repriced using current offers and product prices.");
         search.Focus();
     }
 
@@ -259,11 +264,8 @@ public partial class CheckoutView : UserControl
         Refresh();
     }
 
-    private decimal LineTotal(IGrouping<int, Line> line) =>
-        Math.Max(0, line.Sum(item => item.Product.Price) - discounts.GetValueOrDefault(line.Key));
-
-    private decimal Total() =>
-        Math.Max(0, cart.GroupBy(item => item.Id).Sum(LineTotal) - billDiscount);
+    private decimal LineTotal(IGrouping<int, Line> line) => pricedBill.Lines.FirstOrDefault(p => p.Key == line.Key)?.FinalLineTotal ?? 0;
+    private decimal Total() => pricedBill.Total;
 
     private void Complete()
     {
@@ -280,6 +282,10 @@ public partial class CheckoutView : UserControl
                 return;
             }
             RefreshInventoryContext();
+            var previousPrice = PricingEngine.Signature(pricedBill);
+            Refresh();
+            if (pricingError != null) { Ui.Notice("Cannot price this bill: " + pricingError); return; }
+            if (previousPrice != PricingEngine.Signature(pricedBill)) { Ui.Notice("Offers or prices changed. Review the updated total and complete the sale again."); return; }
             foreach (var group in cart.GroupBy(line => line.Id))
                 if (!CanSetProductQuantity(group.First().Product, group.Count())) return;
             if (payment == "Cash" && (!decimal.TryParse(cashValue.Text, out var amount) || amount < Total()))
@@ -301,10 +307,11 @@ public partial class CheckoutView : UserControl
                     .Select(group => (Stock: InventoryFor(group.First().Product), Quantity: group.Count()))
                     .Where(line => line.Stock != null)
                     .Select(line => new StockSaleLine(line.Stock!.Id, line.Quantity)).ToArray();
-                customers.CompleteSale(customerId, Total(), items, cart.Count, stockLines, saleOperationId, inventoryTracking, paymentMethod: payment);
+                customers.CompleteSale(customerId, Total(), items, cart.Count, stockLines, saleOperationId, inventoryTracking, paymentMethod: payment, pricing: pricedBill);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
             {
+                Refresh();
                 Ui.Notice($"Could not complete the sale. {error.Message}");
                 return;
             }
@@ -347,8 +354,9 @@ public partial class CheckoutView : UserControl
         }
 
         var id = selection.GetValueOrDefault();
-        var maximum = item ? cart.Where(line => line.Id == id).Sum(line => line.Product.Price)
-            : cart.GroupBy(line => line.Id).Sum(LineTotal);
+        UpdatePromotions();
+        var maximum = item ? pricedBill.Lines.Where(line => line.Key == id).Sum(line => line.OriginalUnitPrice * line.Quantity)
+            : pricedBill.Lines.Sum(line => line.FinalLineTotal);
         var value = AskNumber(item ? "Item Discount (LKR)" : "Bill Discount (LKR)",
             item ? discounts.GetValueOrDefault(id) : billDiscount, 0, maximum, whole: false);
         if (value is not decimal amount)
@@ -356,7 +364,12 @@ public partial class CheckoutView : UserControl
 
         sampleCart = false;
         if (item)
-            discounts[id] = amount;
+        {
+            if (amount > 0 && pricedBill.Lines.FirstOrDefault(p => p.Key == id)?.OfferId != null &&
+                MessageBox.Show(Window.GetWindow(this), "Replace the automatic item offer with this manual discount? They will not stack.",
+                    "Replace Offer", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (amount == 0) discounts.Remove(id); else discounts[id] = amount;
+        }
         else
             billDiscount = amount;
         Refresh();
