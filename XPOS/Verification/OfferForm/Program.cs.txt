@@ -1,0 +1,28 @@
+using System.Globalization;
+using Xpos.UI.Models;
+using Xpos.UI.Views;
+CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
+int checks=0;
+void Check(bool ok,string label){if(!ok)throw new Exception(label);Console.WriteLine("PASS "+label);checks++;}
+void Invalid(Action action,string label){try{action();}catch(InvalidOperationException){Check(true,label);return;}throw new Exception(label);}
+var id=Guid.NewGuid();var now=DateTimeOffset.UtcNow;
+var basic=new Promotion(Guid.NewGuid(),"Milk",[id],PromotionKind.Percentage,10,now,now.AddDays(7));
+Check(!OfferFormPolicy.NeedsAdvanced(basic),"Legacy percentage opens Quick");
+Check(!OfferFormPolicy.NeedsAdvanced(basic with{Kind=PromotionKind.FixedAmount,Value=100}),"Legacy fixed discount opens Quick");
+Check(!OfferFormPolicy.NeedsAdvanced(basic with{Rules=new(){Scope=OfferScope.Product,Reward=RewardKind.FixedPrice}}),"Simple fixed price opens Quick");
+Check(!OfferFormPolicy.NeedsAdvanced(basic with{ProductIds=[],Rules=new(){Scope=OfferScope.Category,Categories=["Dairy"]}}),"Simple category opens Quick");
+Check(!OfferFormPolicy.NeedsAdvanced(basic with{ProductIds=[],Rules=new(){Scope=OfferScope.Cart}}),"Simple cart opens Quick");
+var variants=new PromotionRules[]{new(){Scope=OfferScope.Quantity,MinimumQuantity=3},new(){Scope=OfferScope.Weight,MinimumWeightKg=1},new(){Scope=OfferScope.Volume,MinimumVolumeL=1},new(){Scope=OfferScope.BuyGet},new(){Scope=OfferScope.Bundle,Bundle=[new([id],1)]},new(){Scope=OfferScope.Payment,PaymentMethods=["Card"]},new(){Scope=OfferScope.Customer,Customers=[id]},new(){Scope=OfferScope.Coupon,Coupons=[new("SAVE")]},new(){Reward=RewardKind.BonusPoints},new(){MinimumSpend=1000},new(){MaximumDiscount=100},new(){Tiers=[new(3,10)]},new(){Weekdays=[DayOfWeek.Saturday]},new(){DailyStart=TimeSpan.FromHours(9),DailyEnd=TimeSpan.FromHours(12)},new(){TotalLimit=1},new(){CustomerLimit=1},new(){TransactionLimit=2},new(){Priority=1},new(){Stackable=true},new(){LoyaltyMember=true},new(){FirstPurchase=true},new(){Birthday=true},new(){Groups=[new("VIP",[id])]},new(){Description="Christmas"},new(){Reference="INTERNAL"},new(){MinimumQuantity=2},new(){MinimumWeightKg=1},new(){MinimumVolumeL=1},new(){StrictThreshold=true},new(){RewardProducts=[id]},new(){Bank="Verified bank required"}};
+for(int i=0;i<variants.Length;i++)Check(OfferFormPolicy.NeedsAdvanced(basic with{Rules=variants[i]}),"Advanced configuration detected "+i);
+Check(OfferFormPolicy.Number("","cap")==0,"Blank optional cap maps to no cap");
+Check(OfferFormPolicy.Count("","total")==0,"Blank optional usage maps to unlimited");
+Check(OfferFormPolicy.Count("","per bill",1)==1,"Blank per-bill limit retains safe one-use default");
+Invalid(()=>OfferFormPolicy.Number("","discount",true),"Missing discount is not invented");
+Invalid(()=>OfferFormPolicy.Number("abc","discount"),"Invalid discount text rejected");
+Invalid(()=>OfferFormPolicy.Count("1.5","uses"),"Fractional usage rejected");
+Invalid(()=>OfferFormPolicy.Count("9999999999999999999","uses"),"Overflowing usage rejected");
+Check(OfferFormPolicy.Optional(0)=="","No requirement to type zero");
+Check(OfferFormPolicy.Optional(1.25m)=="1.25","Decimal optional value retained");
+var previous=CultureInfo.CurrentCulture;CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("de-DE");
+Check(OfferFormPolicy.Number("1,25","discount")==1.25m,"Localized decimal entry");CultureInfo.CurrentCulture=previous;
+Console.WriteLine($"{checks} form-policy assertions passed");
