@@ -76,7 +76,7 @@ public partial class CheckoutView
 
     private void ChooseCustomer()
     {
-        var list = new ComboBox { ItemsSource = customers.Data.Customers.OrderBy(item => item.Name).ToArray() };
+        var list = new ComboBox { ItemsSource = customers.Data.Customers.Where(item => item.Active).OrderBy(item => item.Name).ToArray() };
         list.SelectedItem = customers.Data.Customers.FirstOrDefault(item => item.Id == customerId);
         var panel = new StackPanel();
         panel.Children.Add(Label("Choose a customer. Leave blank for a walk-in sale.", 14));

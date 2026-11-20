@@ -17,8 +17,7 @@ public sealed partial class CustomersView : UserControl
     private readonly Action<Customer>? messageCustomer;
     private readonly TextBox search = new() { Style = null, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0), FontSize = 15 };
     private readonly ComboBox filter = new() { ItemsSource = new[] { "All Customers", "Active Customers", "Customers with Purchases", "Customers with Points", "Inactive Customers" }, SelectedIndex = 0, MinHeight = 39 };
-    private int pageIndex, pageSize = 5, detailTab;
-    private Guid? selected;
+    private int pageIndex, pageSize = 5;
     private readonly StackPanel metrics = new();
     private readonly StackPanel rows = new();
     private readonly DockPanel pagination = new();
@@ -27,6 +26,7 @@ public sealed partial class CustomersView : UserControl
 
     public CustomersView(CustomerStore store, Action<string>? titleChanged = null, Action<Customer>? messageCustomer = null)
     {
+        Resources.MergedDictionaries.Add(CustomerResources());
         this.store = store;
         this.titleChanged = titleChanged;
         this.messageCustomer = messageCustomer;
@@ -35,7 +35,7 @@ public sealed partial class CustomersView : UserControl
         store.Changed += Refresh;
         Loaded += (_, _) =>
         {
-            titleChanged?.Invoke(selected.HasValue ? "Customer Details" : "Customers");
+            titleChanged?.Invoke("Customers");
             Refresh();
         };
         ShowList();
@@ -45,7 +45,6 @@ public sealed partial class CustomersView : UserControl
 
     private void ShowList()
     {
-        selected = null;
         if (IsLoaded)
             titleChanged?.Invoke("Customers");
         if (listPage != null)
@@ -60,7 +59,8 @@ public sealed partial class CustomersView : UserControl
         Dock(root, Heading("Customers", "Manage customer profiles, points and purchase history", People, actions));
         var filters = Columns(2, 1);
         filters.Margin = new Thickness(0, 0, 0, 16);
-        var searchRow = new DockPanel { Height = 36 };
+        var searchRow = new DockPanel { Height = 42 };
+        filter.Height = 42; filter.Margin = new Thickness(0);
         var searchIcon = Icon(Search, 19);
         searchIcon.Margin = new Thickness(0, 0, 10, 0);
         searchRow.Children.Add(searchIcon);
@@ -96,24 +96,17 @@ public sealed partial class CustomersView : UserControl
 
     private void Refresh()
     {
-        if (selected is Guid id)
-        {
-            var person = store.Data.Customers.FirstOrDefault(customer => customer.Id == id);
-            if (person == null) ShowList();
-            else ShowDetails(person, detailTab);
-            return;
-        }
-
-        var grouped = store.Data.Purchases.ToLookup(p => p.CustomerId);
-        var all = store.Data.Customers.Select(person =>
+        var snapshot = store.Data;
+        var grouped = snapshot.Purchases.ToLookup(p => p.CustomerId);
+        var all = snapshot.Customers.Select(person =>
         {
             var purchases = grouped[person.Id];
-            return new CustomerRow(person, purchases.Count(), purchases.Sum(p => p.Total), purchases.Sum(p => (long)p.Points));
+            return new CustomerRow(person, purchases.Count(), purchases.Sum(p => p.Total), CustomerStore.CustomerBalance(snapshot, person.Id));
         }).ToArray();
         var query = search.Text.Trim();
         var digits = CustomerStore.Digits(query);
         filtered = all.Where(row => row.Person.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            (digits.Length > 0 && CustomerStore.Digits(row.Person.Phone).Contains(digits, StringComparison.Ordinal)))
+            CustomerRules.MatchesPhone(row.Person.Phone, query))
             .Where(row => filter.SelectedIndex switch
             {
                 1 => row.Person.Active, 2 => row.Purchases > 0, 3 => row.Points > 0, 4 => !row.Person.Active, _ => true
@@ -122,34 +115,36 @@ public sealed partial class CustomersView : UserControl
         metrics.Children.Clear();
         metrics.Children.Add(MetricRow(
             Metric("Total Customers", $"{all.Length:N0}", People, "#F0FAEB", "#176500"),
-            Metric("Active (with purchases)", $"{all.Count(row => row.Person.Active && row.Purchases > 0):N0}", Star, "#EBF3FF", "#104CF3"),
-            Metric("Total Points Issued", $"{all.Sum(row => row.Points):N0}", Gift, "#F6EEFE", "#7214E8")));
+            Metric("Active Customers", $"{all.Count(row => row.Person.Active):N0}", Star, "#EBF3FF", "#104CF3"),
+            Metric("With Purchases", $"{all.Count(row => row.Purchases > 0):N0}", Cart, "#FFF8E8", "#C87500"),
+            Metric("Available Points", $"{all.Sum(row => row.Points):N0}", Gift, "#F6EEFE", "#7214E8")));
 
         var count = Math.Max(1, (filtered.Length + pageSize - 1) / pageSize);
         pageIndex = Math.Clamp(pageIndex, 0, count - 1);
         var start = pageIndex * pageSize;
         rows.Children.Clear();
-        double[] widths = [.45, 1.65, 1.4, 1.2, 1.35, .65, 1, 1.05];
+        double[] widths = [.4, 1.65, 1.4, 1.1, 1.35, .65, .9, 1.25];
         rows.Children.Add(TableRow(widths, true, "#", "Customer Name", "Phone", "Total Purchases", "Total Spent (LKR)", "Points", "Status", "Actions"));
         foreach (var (row, offset) in filtered.Skip(start).Take(pageSize).Select((row, offset) => (row, offset)))
         {
             var person = row.Person;
-            var name = Action(person.Name, () => ShowDetails(person, 0));
+            var name = Action("", () => ShowDetails(person, 0));
+            var nameText = Text(person.Name, 14, true);
+            nameText.TextTrimming = TextTrimming.CharacterEllipsis;
+            name.Content = nameText; name.Template = (ControlTemplate)FindResource("CustomerNameTemplate"); name.ClipToBounds = true; name.ToolTip = person.Name;
             name.BorderBrush = Brushes.Transparent;
             name.Background = Brushes.Transparent;
             name.Padding = new Thickness(0);
-            name.HorizontalAlignment = HorizontalAlignment.Left;
+            name.HorizontalAlignment = HorizontalAlignment.Stretch; name.HorizontalContentAlignment = HorizontalAlignment.Left;
             var edit = Action("", () => EditCustomer(person), CustomerUi.Edit, color: Ink);
-            var remove = Action("", () => ChangeStatus(person), Trash, color: Paint("#C50011"));
+            var remove = Action("", () => DeleteCustomer(person), Trash, color: Paint("#C50011"));
             System.Windows.Automation.AutomationProperties.SetName(edit, "Edit " + person.Name);
-            System.Windows.Automation.AutomationProperties.SetName(remove, person.Active ? "Deactivate " + person.Name : "Reactivate " + person.Name);
+            System.Windows.Automation.AutomationProperties.SetName(remove, "Delete " + person.Name);
             var line = TableRow(widths, false, (start + offset + 1).ToString(), name, person.Phone,
-                $"{row.Purchases:N0}", $"{row.Spent:N2}", $"{row.Points:N0}", Status(person.Active), Horizontal(edit, remove));
-            line.MouseLeftButtonDown += (_, e) =>
-            {
-                if (e.ClickCount == 2)
-                    ShowDetails(person, 0);
-            };
+                Right($"{row.Purchases:N0}"), Right($"{row.Spent:N2}"), Right($"{row.Points:N0}"), Status(person.Active), CustomerActions(person, edit, remove));
+            line.Height = 44;
+            line.MouseEnter += (_, _) => line.Background = Paint("#F1FAE8");
+            line.MouseLeave += (_, _) => line.Background = Brushes.White;
             rows.Children.Add(line);
         }
         if (filtered.Length == 0)
@@ -182,63 +177,6 @@ public sealed partial class CustomersView : UserControl
         DockPanel.SetDock(buttons, System.Windows.Controls.Dock.Right);
         pagination.Children.Add(buttons);
         pagination.Children.Add(Text($"Showing {(filtered.Length == 0 ? 0 : start + 1):N0} – {Math.Min(start + pageSize, filtered.Length):N0} of {filtered.Length:N0} customers", 14));
-    }
-
-    private void ExportCsv()
-    {
-        var dialog = new SaveFileDialog { Filter = "CSV files (*.csv)|*.csv", FileName = "customers.csv" };
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true)
-            return;
-        static string Cell(string value)
-        {
-            if (value.TrimStart().FirstOrDefault() is '=' or '+' or '-' or '@' || value.StartsWith('\t') || value.StartsWith('\r'))
-                value = "'" + value;
-            return "\"" + value.Replace("\"", "\"\"") + "\"";
-        }
-        TrySave(() =>
-        {
-            var lines = filtered.Select(row => FormattableString.Invariant(
-                $"{Cell(row.Person.Name)},{Cell(row.Person.Phone)},{row.Purchases},{row.Spent:0.00},{row.Points},{(row.Person.Active ? "Active" : "Inactive")}"));
-            File.WriteAllLines(dialog.FileName, lines.Prepend("Customer Name,Phone,Total Purchases,Total Spent (LKR),Points,Status"), new System.Text.UTF8Encoding(true));
-        });
-    }
-
-    private void ChangeStatus(Customer person)
-    {
-        var verb = person.Active ? "Deactivate" : "Reactivate";
-        if (MessageBox.Show(Window.GetWindow(this), $"{verb} {person.Name}?", "Customer status",
-            MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
-            TrySave(() => store.SaveCustomer(person with { Active = !person.Active }));
-    }
-
-    private void EditCustomer(Customer? existing)
-    {
-        var panel = new StackPanel();
-        var name = Ui.Field(panel, "Name", existing?.Name ?? "");
-        var phone = Ui.Field(panel, "Phone with country code, e.g. +94771234567", existing?.Phone ?? "");
-        var email = Ui.Field(panel, "Email (optional)", existing?.Email ?? "");
-        var notes = Ui.Field(panel, "Notes (optional)", existing?.Notes ?? "");
-        var consent = new CheckBox { Content = "Customer agrees to receive messages", IsChecked = existing?.AllowMessages == true };
-        panel.Children.Add(consent);
-        ProductsView.Dialog(this, existing is null ? "Add Customer" : "Edit Customer", panel, "Save Customer", () =>
-        {
-            var raw = phone.Text.Trim();
-            var number = CustomerStore.Digits(raw);
-            if (string.IsNullOrWhiteSpace(name.Text) || !raw.StartsWith('+') || number.Length is < 7 or > 15 ||
-                number.StartsWith('0') || raw.Skip(1).Any(ch => !char.IsAsciiDigit(ch) && ch is not (' ' or '-' or '(' or ')')))
-            {
-                Ui.Notice("Enter a name and a phone number with its country code.");
-                return false;
-            }
-
-            var person = new Customer(existing?.Id ?? Guid.NewGuid(), name.Text.Trim(), "+" + number,
-                email.Text.Trim(), notes.Text.Trim(), consent.IsChecked == true)
-            {
-                JoinedAt = existing is null ? DateTime.Now : existing.JoinedAt,
-                Active = existing?.Active ?? true
-            };
-            return TrySave(() => store.SaveCustomer(person));
-        });
     }
 
     internal static bool TrySave(Action save)

@@ -301,7 +301,7 @@ public partial class CheckoutView : UserControl
                     .Select(group => (Stock: InventoryFor(group.First().Product), Quantity: group.Count()))
                     .Where(line => line.Stock != null)
                     .Select(line => new StockSaleLine(line.Stock!.Id, line.Quantity)).ToArray();
-                customers.CompleteSale(customerId, Total(), items, cart.Count, stockLines, saleOperationId, inventoryTracking);
+                customers.CompleteSale(customerId, Total(), items, cart.Count, stockLines, saleOperationId, inventoryTracking, paymentMethod: payment);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
             {

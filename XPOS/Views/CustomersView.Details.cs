@@ -8,108 +8,104 @@ namespace Xpos.UI.Views;
 
 public sealed partial class CustomersView
 {
-    private void ShowDetails(Customer person, int tab)
+    private void ShowDetails(Customer selected, int selectedTab)
     {
-        selected = person.Id;
-        detailTab = tab;
-        titleChanged?.Invoke("Customer Details");
-        var purchases = store.Data.Purchases.Where(p => p.CustomerId == person.Id)
-            .OrderByDescending(p => p.At).ToArray();
-        var root = new DockPanel { Margin = new Thickness(0, 0, 0, 18) };
-        var back = Action("", ShowList, Back, color: Ink);
-        back.ToolTip = "Back to Customers";
-        System.Windows.Automation.AutomationProperties.SetName(back, "Back to Customers");
-        back.Margin = new Thickness(0, 0, 14, 0);
-        var title = Horizontal(back, Text("Customer Details", 27, true));
-        title.Margin = new Thickness(0, 0, 14, 13);
-        Dock(root, title);
-
-        var initials = string.Concat(person.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Take(2).Select(word => word[0])).ToUpperInvariant();
-        var avatar = new Border
+        var dialog = CustomerWindow("Customer Details", 1060, 740);
+        var root = new DockPanel { Margin = new Thickness(20) };
+        var footer = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        var edit = Action("Edit Customer", () =>
         {
-            Width = 76, Height = 76, CornerRadius = new CornerRadius(38), Background = Paint("#E8F9DE"),
-            Child = Text(initials, 30, true, Green), Margin = new Thickness(0, 0, 18, 0)
-        };
-        ((TextBlock)avatar.Child).HorizontalAlignment = HorizontalAlignment.Center;
-        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        info.Children.Add(Text(person.Name, 24, true));
-        info.Children.Add(Text(person.Phone, 15, true));
-        info.Children.Add(Text(person.JoinedAt is DateTime joined ? $"Customer since: {joined:dd MMM yyyy}" : "Customer since: —", 14, false, Muted));
-        var actions = Horizontal(Status(person.Active), Action("Edit Customer", () => EditCustomer(person), CustomerUi.Edit, color: Ink));
+            var current = store.Data.Customers.FirstOrDefault(p => p.Id == selected.Id);
+            if (current != null) EditCustomer(current);
+        }, CustomerUi.Edit);
+        footer.Children.Add(edit);
+        Button? messageButton = null;
         if (messageCustomer != null)
         {
-            var button = Action("Message", () => messageCustomer(person), Chat);
-            button.IsEnabled = person.Active && person.AllowMessages;
-            button.ToolTip = "Open Customer Messaging";
-            actions.Children.Add(button);
+            var message = Action("Message", () =>
+            {
+                var current = store.Data.Customers.FirstOrDefault(p => p.Id == selected.Id);
+                if (current is { Active: true, AllowMessages: true }) { dialog.Close(); messageCustomer(current); }
+            }, Chat);
+            message.Margin = new Thickness(10, 0, 0, 0);
+            var person = store.Data.Customers.FirstOrDefault(p => p.Id == selected.Id);
+            message.IsEnabled = person is { Active: true, AllowMessages: true };
+            messageButton = message; footer.Children.Add(message);
         }
-        foreach (FrameworkElement item in actions.Children)
-            item.Margin = new Thickness(10, 0, 0, 0);
-        var profile = Columns(0, 1, 0);
-        Add(profile, avatar, 0);
-        Add(profile, info, 1);
-        Add(profile, actions, 2);
-        var profileCard = Card(profile);
-        profileCard.Margin = new Thickness(0, 0, 0, 11);
-        Dock(root, profileCard);
-
-        var metricsRow = MetricRow(
-            Metric("Total Purchases", $"{purchases.Length:N0}", Cart, "#F0FAEB", "#176500"),
-            Metric("Total Spent", $"LKR {purchases.Sum(p => p.Total):N2}", Layers, "#FFF8E8", "#C87500"),
-            Metric("Available Points", $"{purchases.Sum(p => (long)p.Points):N0}", Star, "#F6EEFE", "#7214E8"));
-        Dock(root, metricsRow);
-        var tabs = Columns(1, 1, 1);
-        string[] labels = ["Purchase History", "Points History", "Customer Info"];
-        string[] icons = [Cart, Star, People];
-        for (var i = 0; i < labels.Length; i++)
+        var close = Action("Close", () => dialog.Close()); close.IsCancel = true; close.Margin = new Thickness(10, 0, 0, 0);
+        footer.Children.Add(close); DockPanel.SetDock(footer, System.Windows.Controls.Dock.Bottom); root.Children.Add(footer);
+        var content = new DockPanel(); root.Children.Add(content);
+        var tabs = new TabControl { Margin = new Thickness(0, 10, 0, 0) };
+        foreach (var label in new[] { "Customer Profile", "Purchase History", "Loyalty History" })
+            tabs.Items.Add(new TabItem { Header = label, Padding = new Thickness(14, 8, 14, 8) });
+        tabs.SelectedIndex = Math.Clamp(selectedTab, 0, 2);
+        void Render()
         {
-            var index = i;
-            var button = Action(labels[i], () => ShowDetails(person, index), icons[i], i == tab, Ink);
-            button.Margin = new Thickness(0, 0, i < 2 ? 6 : 0, 5);
-            Add(tabs, button, i);
+            var data = store.Data;
+            var person = data.Customers.FirstOrDefault(p => p.Id == selected.Id);
+            if (person == null) { dialog.Close(); return; }
+            if (messageButton != null) messageButton.IsEnabled = person.Active && person.AllowMessages;
+            var purchases = data.Purchases.Where(p => p.CustomerId == person.Id).OrderByDescending(p => p.At).ThenByDescending(p => p.Receipt).ToArray();
+            content.Children.Clear();
+            Dock(content, Heading(person.Name, person.Phone.Length == 0 ? "Customer Details" : person.Phone, People, Status(person.Active)));
+            Dock(content, MetricRow(
+                Metric("Total Purchases", $"{purchases.Length:N0}", Cart, "#F0FAEB", "#176500"),
+                Metric("Total Spent", $"LKR {purchases.Sum(p => p.Total):N2}", Layers, "#FFF8E8", "#C87500"),
+                Metric("Available Points", $"{CustomerStore.CustomerBalance(data, person.Id):N0}", Star, "#F6EEFE", "#7214E8")));
+            Dock(content, Text(purchases.Length == 0 ? "Last purchase: —" : $"Last purchase: {purchases[0].At:dd MMM yyyy, hh:mm tt}", 13, color: Muted));
+            ((TabItem)tabs.Items[0]).Content = ProfileDetails(person);
+            ((TabItem)tabs.Items[1]).Content = PurchaseDetails(purchases);
+            ((TabItem)tabs.Items[2]).Content = LoyaltyDetails(data, person.Id);
+            content.Children.Add(tabs);
         }
-        Dock(root, tabs);
+        store.Changed += Render; dialog.Closed += (_, _) => store.Changed -= Render;
+        dialog.Content = root; Render(); dialog.ShowDialog();
+    }
 
+    private static ScrollViewer ProfileDetails(Customer person)
+    {
         var body = new StackPanel();
-        if (tab == 2)
+        foreach (var field in new[] { ("Customer Name", person.Name), ("Phone", person.Phone), ("Email", person.Email),
+            ("Address", person.Address), ("Notes", person.Notes), ("Status", person.Active ? "Active" : "Inactive"),
+            ("Messaging Consent", person.AllowMessages ? "Opted in" : "Not opted in"),
+            ("Registered", person.JoinedAt?.ToString("dd MMM yyyy") ?? "Not recorded") })
         {
-            foreach (var field in new (string Label, string Value)[]
-            {
-                ("Name", person.Name), ("Phone", person.Phone), ("Email", person.Email),
-                ("Notes", person.Notes), ("Messaging consent", person.AllowMessages ? "Opted in" : "Opted out")
-            })
-            {
-                var value = Text(string.IsNullOrWhiteSpace(field.Value) ? "—" : field.Value);
-                value.TextWrapping = TextWrapping.Wrap;
-                body.Children.Add(TableRow([1, 3], false, field.Label, value));
-            }
+            var value = Text(string.IsNullOrWhiteSpace(field.Item2) ? "—" : field.Item2, 14); value.TextWrapping = TextWrapping.Wrap;
+            body.Children.Add(TableRow([1, 3], false, field.Item1, value));
         }
-        else if (tab == 1)
+        return Scroll(body);
+    }
+
+    private static ScrollViewer PurchaseDetails(CustomerPurchase[] purchases)
+    {
+        var body = new StackPanel();
+        double[] widths = [1.15, 1.8, .45, 1.1, .85, .65];
+        body.Children.Add(TableRow(widths, true, "Receipt No.", "Date & Time", "Items", "Total (LKR)", "Payment", "Points"));
+        foreach (var purchase in purchases)
         {
-            double[] widths = [1.3, 2, 1.2];
-            body.Children.Add(TableRow(widths, true, "Receipt No.", "Date & Time", "Points Earned"));
-            foreach (var purchase in purchases.Where(p => p.Points != 0))
-                body.Children.Add(TableRow(widths, false, purchase.Receipt, $"{purchase.At:dd MMM yyyy, hh:mm tt}", $"+{purchase.Points:N0}"));
-            if (body.Children.Count == 1)
-                body.Children.Add(Empty("No points earned yet."));
+            var row = TableRow(widths, false, purchase.Receipt, $"{purchase.At:dd MMM yyyy, hh:mm tt}",
+                purchase.ItemCount?.ToString() ?? "—", Right($"{purchase.Total:N2}"), purchase.PaymentMethod ?? "Not recorded", Right($"{purchase.Points:N0}"));
+            row.ToolTip = purchase.Items; body.Children.Add(row);
         }
-        else
-        {
-            double[] widths = [.4, 1.25, 1.9, .65, 1.05, 1.05];
-            body.Children.Add(TableRow(widths, true, "#", "Receipt No.", "Date & Time", "Items", "Total (LKR)", "Points Earned"));
-            foreach (var (purchase, index) in purchases.Select((item, index) => (item, index)))
-            {
-                var line = TableRow(widths, false, (index + 1).ToString(), purchase.Receipt,
-                    $"{purchase.At:dd MMM yyyy, hh:mm tt}", purchase.ItemCount?.ToString() ?? "—", $"{purchase.Total:N2}", $"{purchase.Points:N0}");
-                line.ToolTip = purchase.Items;
-                body.Children.Add(line);
-            }
-            if (purchases.Length == 0)
-                body.Children.Add(Empty("No purchases yet."));
-        }
-        root.Children.Add(Card(Scroll(body), 8));
-        Content = root;
+        if (purchases.Length == 0) body.Children.Add(Empty("No completed customer purchases are recorded."));
+        return Scroll(body);
+    }
+
+    private static ScrollViewer LoyaltyDetails(CustomerData data, Guid customer)
+    {
+        var body = new StackPanel(); double[] widths = [1.8, 1.3, 1.1, .8, 1];
+        body.Children.Add(Empty("Earlier purchase earnings are shown as recorded. Earlier running balances were not recorded and are shown as —."));
+        body.Children.Add(TableRow(widths, true, "Date & Time", "Receipt / Reference", "Operation", "Points", "Balance"));
+        var recorded = data.LoyaltyHistory.Where(p => p.CustomerId == customer).ToArray();
+        var history = recorded.Select(p => (p.At, p.Reference, p.Operation, p.Change, Balance: (long?)p.BalanceAfter))
+            .Concat(data.Purchases.Where(p => p.CustomerId == customer && p.Points != 0 && !recorded.Any(h => h.Reference == p.Receipt))
+                .Select(p => (p.At, Reference: p.Receipt, Operation: "Earned (legacy)", Change: (long)p.Points, Balance: (long?)null)))
+            .OrderByDescending(p => p.At).ThenByDescending(p => p.Reference).ToArray();
+        foreach (var item in history)
+            body.Children.Add(TableRow(widths, false, $"{item.At:dd MMM yyyy, hh:mm tt}", item.Reference, item.Operation,
+                Right(item.Change.ToString("+0;-0;0")), Right(item.Balance?.ToString("N0") ?? "—")));
+        if (history.Length == 0) body.Children.Add(Empty("No loyalty point transactions are recorded."));
+        return Scroll(body);
     }
 
     private static void Dock(DockPanel panel, UIElement child)
@@ -120,14 +116,24 @@ public sealed partial class CustomersView
 
     private static Grid MetricRow(params Border[] cards)
     {
-        var grid = Columns(cards.Select(_ => 1d).ToArray());
-        grid.Margin = new Thickness(0, 0, 0, 16);
-        for (var index = 0; index < cards.Length; index++)
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 16) };
+        foreach (var card in cards) { card.MinHeight = 78; grid.Children.Add(card); }
+        var last = 0;
+        void Layout()
         {
-            cards[index].Margin = new Thickness(0, 0, index == cards.Length - 1 ? 0 : 12, 0);
-            Add(grid, cards[index], index);
+            var columns = grid.ActualWidth > 0 && grid.ActualWidth < cards.Length * 210
+                ? (grid.ActualWidth < 420 ? 1 : 2) : cards.Length;
+            if (last == columns) return; last = columns;
+            grid.ColumnDefinitions.Clear(); grid.RowDefinitions.Clear();
+            for (var i = 0; i < columns; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            for (var i = 0; i < (cards.Length + columns - 1) / columns; i++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (var i = 0; i < cards.Length; i++)
+            {
+                Grid.SetColumn(cards[i], i % columns); Grid.SetRow(cards[i], i / columns);
+                cards[i].Margin = new Thickness(0, 0, i % columns == columns - 1 ? 0 : 12, i / columns < (cards.Length - 1) / columns ? 10 : 0);
+            }
         }
-        return grid;
+        grid.SizeChanged += (_, _) => Layout(); Layout(); return grid;
     }
 
     internal static Border TableRow(double[] widths, bool header, params object[] cells)
