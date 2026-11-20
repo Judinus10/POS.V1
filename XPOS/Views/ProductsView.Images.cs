@@ -9,6 +9,17 @@ namespace Xpos.UI.Views;
 public partial class ProductsView
 {
     private readonly Dictionary<string, ImageSource> imageCache = [];
+    private static readonly Lazy<ImageSource> DefaultProductLogo = new(() =>
+    {
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.UriSource = new Uri("pack://application:,,,/Assets/XposLogo.png", UriKind.Absolute);
+        image.EndInit();
+        image.Freeze();
+        return image;
+    });
+    private static ImageSource DefaultProductImage => DefaultProductLogo.Value;
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".jpg", ".jpeg", ".png", ".webp" };
 
@@ -62,7 +73,7 @@ public partial class ProductsView
         return image;
     }
 
-    private ImageSource? ProductImage(ProductRecord entry)
+    private ImageSource ProductImage(ProductRecord entry)
     {
         var key = $"{entry.Id}:{entry.ImagePath}:{entry.Photo}";
         if (imageCache.TryGetValue(key, out var cached)) return cached;
@@ -80,10 +91,10 @@ public partial class ProductsView
                 image.Freeze();
             }
             if (image != null) imageCache[key] = image;
-            return image;
+            return image ?? DefaultProductImage;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or System.IO.FileFormatException) { }
-        return null;
+        return DefaultProductImage;
     }
 
     private static string SaveImage(byte[] bytes)

@@ -26,9 +26,8 @@ public partial class ProductsView
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
         root.ColumnDefinitions.Add(new ColumnDefinition());
-        var picture = new Image { Source = existing == null ? null : ProductImage(existing), Width = 120, Height = 100, Stretch = Stretch.Uniform };
-        var placeholder = Text("No image", 13, color: Paint("#515963")); placeholder.HorizontalAlignment = HorizontalAlignment.Center;
-        var preview = new Grid(); preview.Children.Add(picture); preview.Children.Add(placeholder);
+        var picture = new Image { Source = existing == null ? DefaultProductImage : ProductImage(existing), Width = 120, Height = 100, Stretch = Stretch.Uniform };
+        var preview = new Grid(); preview.Children.Add(picture);
         var frame = Surface(preview, 8); frame.Height = 120; frame.VerticalAlignment = VerticalAlignment.Top;
         Place(root, frame, 0);
         var options = new StackPanel(); Place(root, options, 2);
@@ -41,7 +40,7 @@ public partial class ProductsView
         System.Windows.Automation.AutomationProperties.SetName(url, "Direct image URL");
         Place(urlPanel, url, 0);
         var error = Text("", 12, color: Paint("#AD2325")); error.TextWrapping = TextWrapping.Wrap;
-        void UpdatePreview() => placeholder.Visibility = picture.Source == null ? Visibility.Visible : Visibility.Collapsed;
+        void UpdatePreview() { picture.Source ??= DefaultProductImage; }
         void Accept(byte[] bytes)
         {
             var image = ImageFromBytes(bytes); // Decode successfully before changing the existing image.
@@ -96,7 +95,7 @@ public partial class ProductsView
         remove = ActionButton("Remove Image", () =>
         {
             if (state.Busy) return;
-            state.Uploaded = null; state.Path = null; state.Photo = 0; picture.Source = null; error.Text = ""; UpdatePreview();
+            state.Uploaded = null; state.Path = null; state.Photo = 0; picture.Source = DefaultProductImage; error.Text = ""; UpdatePreview();
         }, TrashIcon);
         remove.Margin = new Thickness(0, 8, 0, 0); remove.HorizontalAlignment = HorizontalAlignment.Left;
         options.Children.Add(remove);
