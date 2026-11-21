@@ -1,14 +1,14 @@
 using System.Globalization;
 namespace Xpos.UI.Models;
 
-internal record ReportFilter(DateTime From,DateTime To,string Payment="All",string Cashier="All",string Category="All",string Status="All",string Branch="local",string Search="",string Stock="All",string OfferType="All",bool EstimateCosts=false,string GroupBy="Product");
+internal record ReportFilter(DateTime From,DateTime To,string Payment="All",string Cashier="All",string Category="All",string Status="All",string Branch="local",string Search="",string Stock="All",string OfferType="All",bool EstimateCosts=false,string GroupBy="Product",string TrendGrouping="Auto");
 internal record ReportLine(CompletedReceipt Sale,PricedLine Line,string Sku,decimal Gross,decimal Discount,decimal Net);
 internal record ReportRefund(SaleReturn Return,RefundPayment? Payment,ReturnedLine Line,CompletedReceipt Sale);
 internal record ReportTotals(decimal Gross,decimal Discounts,decimal Refunds,decimal Net,int Transactions,decimal Units,decimal Average,int Voided);
 internal record ReportCollection(string Method,decimal Collected,decimal Refunded,int Transactions);
-internal record ReportPoint(DateTime At,string Label,decimal Gross,decimal Net,int Transactions);
+internal record ReportPoint(DateTime At,DateTime Through,string Label,decimal Gross,decimal Discounts,decimal Refunds,decimal Net,int Transactions);
 internal record ReportTable(string[] Headers,object[][] Rows,string Note,int[] Numeric,object[]? Totals=null);
-internal record ReportSnapshot(SalesLedgerSnapshot Ledger,ProductCatalog Inventory,TimeZoneInfo Zone);
+internal record ReportSnapshot(SalesLedgerSnapshot Ledger,ProductCatalog Inventory,TimeZoneInfo Zone){internal bool IsPreview{get;init;}}
 internal record ReportData(ReportFilter Filter,ReportTotals Totals,ReportLine[] Lines,ReportRefund[] Refunds,ReportCollection[] Collections,ReportPoint[] Trend,ReportSnapshot Source,SalesAccess Access);
 
 internal static class ReportingEngine
@@ -32,11 +32,12 @@ internal static class ReportingEngine
         var ledger=snapshot.Ledger;var zone=snapshot.Zone;
         bool In(DateTimeOffset at){var date=Local(at,zone).Date;return date>=filter.From.Date&&date<=filter.To.Date;}
         bool Cat(PricedLine l)=>filter.Category=="All"||Category(l)==filter.Category;
+        bool Search(CompletedReceipt s,PricedLine l)=>filter.Search.Length==0||string.Join(" ",l.Name,l.Barcode,s.Products.FirstOrDefault(p=>p.LineKey==l.Key)?.Sku??"").Contains(filter.Search,StringComparison.OrdinalIgnoreCase);
         bool Payment(CompletedReceipt s)=>filter.Payment=="All"||filter.Payment=="Mixed"&&Payments(s).Length>1||Payments(s).Any(p=>p.Method==filter.Payment&&p.Amount>0);
-        var scope=ledger.Receipts.Where(s=>s.BranchId==filter.Branch&&Payment(s)&&(filter.Status=="All"||ledger.Status(s)==filter.Status)&&s.Pricing.Lines.Any(Cat)).ToArray();
+        var scope=ledger.Receipts.Where(s=>s.BranchId==filter.Branch&&Payment(s)&&(filter.Status=="All"||ledger.Status(s)==filter.Status)&&s.Pricing.Lines.Any(l=>Cat(l)&&Search(s,l))).ToArray();
         var active=scope.Where(s=>!ledger.IsVoided(s)).ToDictionary(s=>s.OperationId);
         var sales=active.Values.Where(s=>In(s.At)&&(filter.Cashier=="All"||s.Operator==filter.Cashier)).ToArray();
-        var lines=sales.SelectMany(s=>s.Pricing.Lines.Where(Cat).Select(l=>
+        var lines=sales.SelectMany(s=>s.Pricing.Lines.Where(l=>Cat(l)&&Search(s,l)).Select(l=>
         {var gross=PricingEngine.Money(l.OriginalUnitPrice*l.Quantity);var net=PricingEngine.Refund(s.Pricing,l.Key,l.Quantity);return new ReportLine(s,l,s.Products.FirstOrDefault(p=>p.LineKey==l.Key)?.Sku??"",gross,gross-net,net);})).ToArray();
         var refundList=new List<ReportRefund>();
         var payByReturn=ledger.Management.Payments.GroupBy(p=>p.ReturnId).ToDictionary(g=>g.Key,g=>g.ToArray());
@@ -46,9 +47,9 @@ internal static class ReportingEngine
             if(payByReturn.TryGetValue(ret.Id,out var payments))
             {
                 if(payments.Length!=1||payments[0].Amount!=ret.Amount)throw new InvalidOperationException("Refund payment allocations require reconciliation: "+ret.Reference);
-                var paid=payments[0];if(paid.Amount<0||ret.Lines.Any(l=>l.Quantity<=0||l.Amount<0))throw new InvalidOperationException("Invalid refund values: "+ret.Reference);if(In(paid.At)&&(filter.Cashier=="All"||paid.Operator==filter.Cashier))foreach(var l in ret.Lines.Where(l=>Cat(sale.Pricing.Lines.Single(p=>p.Key==l.LineKey))))refundList.Add(new(ret,paid,l,sale));
+                var paid=payments[0];if(paid.Amount<0||ret.Lines.Any(l=>l.Quantity<=0||l.Amount<0))throw new InvalidOperationException("Invalid refund values: "+ret.Reference);if(In(paid.At)&&(filter.Cashier=="All"||paid.Operator==filter.Cashier))foreach(var l in ret.Lines.Where(l=>{var original=sale.Pricing.Lines.Single(p=>p.Key==l.LineKey);return Cat(original)&&Search(sale,original);}))refundList.Add(new(ret,paid,l,sale));
             }
-            else if(In(ret.At)&&(filter.Cashier=="All"||ret.Operator==filter.Cashier))foreach(var l in ret.Lines.Where(l=>Cat(sale.Pricing.Lines.Single(p=>p.Key==l.LineKey))))refundList.Add(new(ret,null,l,sale));
+            else if(In(ret.At)&&(filter.Cashier=="All"||ret.Operator==filter.Cashier))foreach(var l in ret.Lines.Where(l=>{var original=sale.Pricing.Lines.Single(p=>p.Key==l.LineKey);return Cat(original)&&Search(sale,original);}))refundList.Add(new(ret,null,l,sale));
         }
         var refunds=refundList.ToArray();var paidRefunds=refunds.Where(r=>r.Payment!=null).ToArray();var grossTotal=lines.Sum(l=>l.Gross);var discount=lines.Sum(l=>l.Discount);var refunded=paidRefunds.Sum(r=>r.Line.Amount);var netTotal=grossTotal-discount-refunded;
         var totals=new ReportTotals(grossTotal,discount,refunded,netTotal,sales.Length,lines.Sum(l=>l.Line.Quantity)-paidRefunds.Sum(r=>r.Line.Quantity),sales.Length==0?0:PricingEngine.Money(lines.Sum(l=>l.Net)/sales.Length),scope.Count(s=>ledger.IsVoided(s)&&In(s.At)));
@@ -58,11 +59,28 @@ internal static class ReportingEngine
         var fullPaid=paidRefunds.DistinctBy(r=>r.Return.Id).Select(r=>r.Payment!).ToArray();
         var methods=collected.Select(p=>p.Method).Concat(fullPaid.Select(p=>p.Method)).Distinct().Order().ToArray();
         var collections=methods.Select(m=>new ReportCollection(m,collected.Where(p=>p.Method==m).Sum(p=>p.Amount),fullPaid.Where(p=>p.Method==m).Sum(p=>p.Amount),collected.Where(p=>p.Method==m).Select(p=>p.OperationId).Distinct().Count())).ToArray();
-        var days=(filter.To.Date-filter.From.Date).Days+1;DateTime Bucket(DateTime at)=>days==1?at.Date.AddHours(at.Hour):days<=31?at.Date:days<=180?at.Date.AddDays(-((int)at.DayOfWeek+6)%7):new(at.Year,at.Month,1);
+        var days=(filter.To.Date-filter.From.Date).Days+1;
+        var grouping=filter.TrendGrouping switch
+        {
+            "Hourly" when days==1=>"Hourly",
+            "Daily" when days<=31=>"Daily",
+            "Weekly" when days>=8=>"Weekly",
+            "Monthly" when days>90=>"Monthly",
+            _=>days<=2?"Hourly":days<=31?"Daily":days<=90?"Weekly":"Monthly"
+        };
+        DateTime WeekStart(DateTime at)=>at.Date.AddDays(-((int)at.DayOfWeek+6)%7);
+        DateTime Bucket(DateTime at)=>grouping switch{"Hourly"=>at.Date.AddHours(at.Hour),"Daily"=>at.Date,"Weekly"=>WeekStart(at),_=>new(at.Year,at.Month,1)};
         var lineBuckets=lines.GroupBy(l=>Bucket(Local(l.Sale.At,zone))).ToDictionary(g=>g.Key,g=>(Gross:g.Sum(l=>l.Gross),Net:g.Sum(l=>l.Net),Count:g.Select(l=>l.Sale.OperationId).Distinct().Count()));
         var returnBuckets=paidRefunds.GroupBy(r=>Bucket(Local(r.Payment!.At,zone))).ToDictionary(g=>g.Key,g=>g.Sum(r=>r.Line.Amount));
-        var points=new List<ReportPoint>();var at=Bucket(filter.From.Date);var last=days==1?filter.To.Date.AddHours(23):Bucket(filter.To.Date);
-        while(at<=last){lineBuckets.TryGetValue(at,out var a);returnBuckets.TryGetValue(at,out var b);points.Add(new(at,at.ToString(days==1?"HH:mm":days>180?"MMM yyyy":"dd MMM",CultureInfo.InvariantCulture),a.Gross,a.Net-b,a.Count));at=days==1?at.AddHours(1):days<=31?at.AddDays(1):days<=180?at.AddDays(7):at.AddMonths(1);}
+        var points=new List<ReportPoint>();var at=Bucket(filter.From.Date);var last=Bucket(filter.To.Date);
+        while(at<=last)
+        {
+            lineBuckets.TryGetValue(at,out var a);returnBuckets.TryGetValue(at,out var b);
+            var through=grouping switch{"Hourly"=>at.AddHours(1).AddTicks(-1),"Daily"=>at.Date.AddDays(1).AddTicks(-1),"Weekly"=>at.AddDays(7).AddTicks(-1),_=>at.AddMonths(1).AddTicks(-1)};
+            var label=grouping switch{"Hourly"=>at.ToString("hh tt",CultureInfo.InvariantCulture),"Daily" when days<=7=>at.ToString("ddd",CultureInfo.InvariantCulture),"Daily"=>at.ToString("dd MMM",CultureInfo.InvariantCulture),"Weekly"=>$"Week {((at.Date-WeekStart(filter.From.Date)).Days/7)+1}",_=>at.ToString("MMM yy",CultureInfo.InvariantCulture)};
+            points.Add(new(at,through,label,a.Gross,a.Gross-a.Net,b,a.Net-b,a.Count));
+            at=grouping switch{"Hourly"=>at.AddHours(1),"Daily"=>at.AddDays(1),"Weekly"=>at.AddDays(7),_=>at.AddMonths(1)};
+        }
         return new(filter,totals,lines,refunds,collections,points.ToArray(),snapshot,access);
     }
     internal static ReportTable Table(ReportData d,int kind)
@@ -82,7 +100,7 @@ internal static class ReportingEngine
             {
                 var returned=paid.Where(r=>{var l=r.Sale.Pricing.Lines.Single(l=>l.Key==r.Line.LineKey);return (category?Category(l):l.ProductId?.ToString()??l.Barcode+"|"+l.Name)==key;}).ToArray();
                 var first=items.FirstOrDefault();var old=returned.FirstOrDefault();var original=first?.Line??old!.Sale.Pricing.Lines.Single(l=>l.Key==old.Line.LineKey);var name=category?key:original.Name;var savedSku=first?.Sku??old?.Sale.Products.FirstOrDefault(p=>p.LineKey==original.Key)?.Sku??"";
-                var qty=items.Sum(l=>l.Line.Quantity)-returned.Sum(r=>r.Line.Quantity);var gross=items.Sum(l=>l.Gross);var discount=items.Sum(l=>l.Discount);var net=items.Sum(l=>l.Net)-returned.Sum(r=>r.Line.Amount);
+                var qty=items.Sum(l=>l.Line.Quantity)-returned.Sum(r=>r.Line.Quantity);var gross=items.Sum(l=>l.Gross);var discount=items.Sum(l=>l.Discount);var refund=returned.Sum(r=>r.Line.Amount);var net=items.Sum(l=>l.Net)-refund;
                 if(f.Search.Length>0&&!string.Join(" ",name,original.Barcode,savedSku).Contains(f.Search,StringComparison.OrdinalIgnoreCase))continue;
                 if(profit)
                 {
@@ -93,10 +111,10 @@ internal static class ReportingEngine
                     var gain=cogs.HasValue?net-cogs.Value:(decimal?)null;
                     rows.Add([name,qty,net,cogs.HasValue?cogs.Value:"Not recorded",gain.HasValue?gain.Value:"Unavailable",gain.HasValue&&net!=0?gain.Value/net*100:"—"]);
                 }
-                else if(category)rows.Add([name,items.Select(ProductKey).Concat(returned.Select(r=>{var historical=r.Sale.Pricing.Lines.Single(l=>l.Key==r.Line.LineKey);return historical.ProductId?.ToString()??historical.Barcode+"|"+historical.Name;})).Distinct().Count(),qty,gross,discount,net,t.Net==0?0:net/t.Net*100]);
-                else rows.Add([++rank,name,savedSku.Length>0?savedSku:original.Barcode,Category(original),qty,gross,discount,net]);
+                else if(category)rows.Add([name,items.Select(ProductKey).Concat(returned.Select(r=>{var historical=r.Sale.Pricing.Lines.Single(l=>l.Key==r.Line.LineKey);return historical.ProductId?.ToString()??historical.Barcode+"|"+historical.Name;})).Distinct().Count(),qty,gross,discount,refund,net,t.Net==0?0:net/t.Net*100]);
+                else rows.Add([++rank,name,savedSku.Length>0?savedSku:original.Barcode,Category(original),qty,gross,discount,refund,net]);
             }
-            return profit?new([category?"Category":"Product","Net Units","Net Revenue (LKR)","COGS (LKR)","Gross Profit (LKR)","Margin (%)"],rows.ToArray(),f.EstimateCosts?"ESTIMATE using current catalog cost, NOT historical cost or configured valuation. Only sellable stock-restored returns reverse estimated COGS.":"Historical costs were not stored. Revenue is real; COGS/profit are unavailable. Enable the explicitly labeled current-cost estimate if required.",[1,2,3,4,5]):category?new(["Category","Products","Net Units","Gross (LKR)","Discounts (LKR)","Net (LKR)","Contribution (%)"],rows.ToArray(),basis,[1,2,3,4,5,6],["Total",rows.Sum(r=>Convert.ToInt32(r[1])),t.Units,t.Gross,t.Discounts,t.Net,t.Net==0?0:100]):new(["Rank","Product","SKU / Barcode","Category","Net Units","Gross (LKR)","Discounts (LKR)","Net (LKR)"],rows.ToArray(),basis,[0,4,5,6,7]);
+            return profit?new([category?"Category":"Product","Net Units","Net Revenue (LKR)","COGS (LKR)","Gross Profit (LKR)","Margin (%)"],rows.ToArray(),f.EstimateCosts?"ESTIMATE using current catalog cost, NOT historical cost or configured valuation. Only sellable stock-restored returns reverse estimated COGS.":"Historical costs were not stored. Revenue is real; COGS/profit are unavailable. Enable the explicitly labeled current-cost estimate if required.",[1,2,3,4,5]):category?new(["Category","Products","Net Units","Gross (LKR)","Discounts (LKR)","Refunds (LKR)","Net (LKR)","Contribution (%)"],rows.ToArray(),basis,[1,2,3,4,5,6,7],["Total",rows.Sum(r=>Convert.ToInt32(r[1])),rows.Sum(r=>Convert.ToDecimal(r[2])),rows.Sum(r=>Convert.ToDecimal(r[3])),rows.Sum(r=>Convert.ToDecimal(r[4])),rows.Sum(r=>Convert.ToDecimal(r[5])),rows.Sum(r=>Convert.ToDecimal(r[6])),rows.Sum(r=>Convert.ToDecimal(r[7]))==0?0:100]):new(["Rank","Product","SKU / Barcode","Category","Net Units","Gross (LKR)","Discounts (LKR)","Refunds (LKR)","Net (LKR)"],rows.ToArray(),basis,[0,4,5,6,7,8],["Total","","","",rows.Sum(r=>Convert.ToDecimal(r[4])),rows.Sum(r=>Convert.ToDecimal(r[5])),rows.Sum(r=>Convert.ToDecimal(r[6])),rows.Sum(r=>Convert.ToDecimal(r[7])),rows.Sum(r=>Convert.ToDecimal(r[8]))]);
         }
         if(kind is 3 or 4)
         {

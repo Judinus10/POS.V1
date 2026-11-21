@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Input;
 using ShapePath = System.Windows.Shapes.Path;
 namespace Xpos.UI.Views;
 public sealed partial class ReportsView
@@ -54,7 +55,7 @@ public sealed partial class ReportsView
         };
     }
 
-    private static Border Metric(string title, string value, string glyph, string background, string accent)
+    private static Border Metric(string title, string value, string glyph, string background, string accent,string help)
     {
         var row = new DockPanel();
         var badgeFill = Paint(accent);
@@ -67,7 +68,7 @@ public sealed partial class ReportsView
         };
         row.Children.Add(badge);
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        words.Children.Add(Text(title, 13));
+        var caption=new StackPanel{Orientation=Orientation.Horizontal};caption.Children.Add(Text(title,13));caption.Children.Add(Info(help));words.Children.Add(caption);
         var valueLabel=Text(value,18,true);valueLabel.TextWrapping=TextWrapping.Wrap;valueLabel.TextTrimming=TextTrimming.None;words.Children.Add(valueLabel);
         row.Children.Add(words);
         return new Border
@@ -75,6 +76,16 @@ public sealed partial class ReportsView
             Child = row, MinHeight = 76, Padding = new Thickness(12, 8, 7, 8),
             Background = Paint(background), CornerRadius = new CornerRadius(12)
         };
+    }
+
+    private static FrameworkElement Info(string help)
+    {
+        var icon=Text("ⓘ",13,true,Paint("#65717C"));icon.Focusable=true;icon.Cursor=Cursors.Help;icon.Margin=new Thickness(5,0,0,0);icon.ToolTip=InfoTip(help);ToolTipService.SetInitialShowDelay(icon,350);return icon;
+    }
+    private static ToolTip InfoTip(string help)
+    {
+        var copy=Text(help,12);copy.TextWrapping=TextWrapping.Wrap;copy.TextTrimming=TextTrimming.None;copy.MaxWidth=300;
+        return new ToolTip{Content=new Border{Child=copy,Padding=new Thickness(10,7,10,7),Background=Brushes.White,BorderBrush=Paint("#D9E0E6"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=9,ShadowDepth=2,Opacity=.16}},Background=Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(0),HasDropShadow=false};
     }
 
     private static StackPanel Heading(string name, string glyph, int size)
