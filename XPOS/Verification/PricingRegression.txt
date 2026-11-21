@@ -1,0 +1,76 @@
+PASS Product percentage
+PASS Product fixed amount
+PASS Product fixed selling price
+PASS Minimum quantity threshold
+PASS Strict kg threshold and fractional pricing
+PASS Gram to kg conversion
+PASS Volume threshold
+PASS Millilitre normalization
+PASS Fractional pieces rejected
+PASS Buy 2 get 1 requires reward in cart
+PASS Repeated BOGO cycles
+PASS Buy/get discounted reward
+PASS Fixed bundle price
+PASS Missing bundle ingredient blocks reward
+PASS Mix and match alternatives
+PASS Optional bundle item not required
+PASS Bundle percent allocation
+PASS Bundle fixed discount
+PASS Multi-category minimum spending
+PASS Cart percentage
+PASS Cart fixed discount
+PASS Minimum spend ineligible
+PASS Highest spending tier
+PASS Weight tier
+PASS Maximum cap
+PASS Happy hour and weekday
+PASS Festival not hardcoded
+PASS Exclusive expiry; held bill reprices
+PASS Scheduled not eligible
+PASS Customer-specific eligibility
+PASS Customer group
+PASS Recorded birthday
+PASS No inferred birthday
+PASS First purchase
+PASS Loyalty bonus
+PASS Coupon normalized
+PASS Unknown coupon feedback
+PASS Single-use coupon exhausted
+PASS Payment changes recalculate
+PASS Generic Card never bank evidence
+PASS Trusted adapter bank eligibility contract
+PASS Highest benefit exclusive conflict
+PASS Explicit stacking applies to remaining net
+PASS No duplicate bundle reward quantities
+PASS Manual item replacement preserved
+PASS Nonnegative sale total
+PASS Exact allocation and receipt conservation
+PASS Refund cumulative rounding uses original snapshot
+PASS Over-refund calculation rejected
+PASS Coupon validation
+PASS Invalid percentage validation
+PASS Legacy percentage adapter
+PASS Legacy fixed adapter
+PASS Integer stock data migration without reset
+PASS Atomic sale and promotion snapshot
+PASS Idempotent repeated completion
+PASS History immutable; cached definitions invalidate
+PASS Failed stock sale rejected
+PASS Failed sale consumes no usage or receipt
+PASS Fractional inventory deduction
+PASS Atomic total usage enforcement
+PASS Persisted base plus bonus loyalty points
+PASS Capacity-flow bundle alternatives preserve required products
+PASS Volume discount tier
+PASS Overnight window uses starting weekday
+PASS Priority breaks equal monetary benefit
+PASS Per-customer usage exhausted
+PASS Per-customer limit requires customer
+PASS Fractional cent allocation conserves payable total
+PASS Refund last cent conserved across partial returns
+CHILD 4/0  
+PASS Concurrent sale redeems final offer use once
+PASS Concurrent redemption stock and receipt consistency
+PASS 10 evaluations: 10003 products / 2001 definitions under 5 seconds (56 ms)
+PASS Birthday eligibility persists separately from customer workflow
+74 assertions passed; restart fixture saved

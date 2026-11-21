@@ -1,137 +1,12 @@
-using Xpos.UI.Models;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using ShapePath = System.Windows.Shapes.Path;
-
 namespace Xpos.UI.Views;
-
 public sealed partial class ReportsView
 {
-    private static readonly Brush LineBrush = Paint("#E1E6EB");
-
-    private UIElement BuildTrend(decimal net)
-    {
-        var panel = new StackPanel();
-        panel.Children.Add(Heading("Sales Trend", TrendIcon, 18));
-        var canvas = new Canvas { Width = 540, Height = 172 };
-        const double left = 56, top = 12, width = 467, height = 125;
-        var activity=actualReport&&salesLedger!=null?SalesReporting.ActivityLines(salesLedger,reportScope,start,end):[];
-        var buckets = actualReport ? Enumerable.Range(0, 10).Select(i => activity.Where(r => r.At.Hour * 10 / 24 == i).Sum(r => r.Net)).ToArray() : [];
-        var axisMaximum = actualReport ? Math.Max(1m, buckets.DefaultIfEmpty(0).Max()) : 8000m;
-        var axisMinimum=actualReport?Math.Min(0,buckets.DefaultIfEmpty(0).Min()):0;var axisRange=axisMaximum-axisMinimum;
-        for (var row = 0; row <= 4; row++)
-        {
-            var y = top + row * height / 4;
-            ShapeLine(canvas, left, y, left + width, y, row == 4 ? Paint("#C6CCD4") : LineBrush);
-            var label = Text((axisMinimum + axisRange * (4 - row) / 4).ToString("N0"), 11);
-            label.Width = 45;
-            label.TextAlignment = TextAlignment.Right;
-            Plot(canvas, label, 0, y - 8);
-        }
-        var baseline = top + (double)(axisMaximum/axisRange)*height;
-        double[] samples = [1900, 3000, 3330, 5300, 3800, 4020, 3000, 3650, 5350, 4150];
-        var values = samples.Select((sample, index) =>
-        {
-            var x = left + 6 + index * (width - 12) / 9;
-            ShapeLine(canvas, x, top, x, baseline, LineBrush);
-            var label = Text((actualReport ? SampleDay.AddHours(index * 24 / 10) : SampleDay.AddHours(8 + index)).ToString("hh tt"), 11);
-            label.Width = 48;
-            label.TextAlignment = TextAlignment.Center;
-            Plot(canvas, label, x - 24, baseline + 7);
-            return new Point(x, baseline - (actualReport ? (double)(buckets[index] / axisRange) : sample * (double)(net / 24320m) / 8000) * height);
-        }).ToArray();
-
-        if (net != 0||actualReport&&buckets.Any(b=>b!=0))
-        {
-            var fill = new Polygon
-            {
-                Points = new PointCollection([new Point(values[0].X, baseline), .. values, new Point(values[^1].X, baseline)]),
-                Fill = new LinearGradientBrush(Color.FromArgb(105, 103, 211, 23), Color.FromArgb(8, 111, 211, 23), 90)
-            };
-            canvas.Children.Add(fill);
-            canvas.Children.Add(new Polyline { Points = new PointCollection(values), Stroke = Paint("#419A14"), StrokeThickness = 2 });
-            foreach (var point in values)
-            {
-                var dot = new Ellipse { Width = 7, Height = 7, Fill = Paint("#67BB13"), Stroke = Green };
-                Plot(canvas, dot, point.X - 3.5, point.Y - 3.5);
-            }
-        }
-        panel.Children.Add(new Viewbox { Child = canvas, Stretch = Stretch.Uniform, Height = 196, Margin = new Thickness(0, 5, 0, 0) });
-        return panel;
-    }
-
-    private UIElement BuildPaymentChart(decimal net)
-    {
-        var panel = new StackPanel();
-        panel.Children.Add(Heading("Sales by Payment Method", DashboardIcons.Coins, 18));
-        var layout = Columns(.95, 1.35);
-        layout.MinHeight = 190;
-        panel.Children.Add(layout);
-        var canvas = new Canvas { Width = 180, Height = 180 };
-        var center = new Point(90, 90);
-        var angle = -90d;
-        if (net == 0)
-        {
-            Plot(canvas, new Ellipse { Width = 142, Height = 142, Stroke = LineBrush, StrokeThickness = 23 }, 19, 19);
-        }
-        foreach (var row in report.Where(row => row.Net > 0 && net>0 && report.All(p=>p.Net>=0)))
-        {
-            var sweep = (double)(row.Net / net) * 360;
-            if (sweep >= 359.999)
-            {
-                Plot(canvas, new Ellipse { Width = 142, Height = 142, Stroke = Paint(row.Color), StrokeThickness = 23 }, 19, 19);
-            }
-            else
-            {
-                var geometry = new StreamGeometry();
-                using (var context = geometry.Open())
-                {
-                    context.BeginFigure(CirclePoint(center, 70, angle), false, false);
-                    context.ArcTo(CirclePoint(center, 70, angle + sweep - .35), new Size(70, 70), 0,
-                        sweep > 180, SweepDirection.Clockwise, true, false);
-                }
-                canvas.Children.Add(new ShapePath { Data = geometry, Stroke = Paint(row.Color), StrokeThickness = 23 });
-            }
-            angle += sweep;
-        }
-        var caption = new StackPanel { Width = 140 };
-        foreach (var entry in new[] { Text("LKR", 15, true), Text(Number(net), 17, true), Text("Total Sales", 12) })
-        {
-            entry.TextAlignment = TextAlignment.Center;
-            caption.Children.Add(entry);
-        }
-        Plot(canvas, caption, 20, 62);
-        Place(layout, new Viewbox { Child = canvas, Height = 186, Stretch = Stretch.Uniform }, 0);
-
-        var legend = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        foreach (var row in report)
-        {
-            var line = Columns(.22, .65, 1.25, .62);
-            var swatch = new Border
-            {
-                Width = 12, Height = 12, CornerRadius = new CornerRadius(3),
-                Background = Paint(row.Color), HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Place(line, swatch, 0);
-            Place(line, Text(row.Name, 12), 1);
-            var amount = Text(Money(row.Net), 12);
-            amount.TextAlignment = TextAlignment.Right;
-            Place(line, amount, 2);
-            var fraction = Text($"({Share(row.Net, net)})", 12);
-            fraction.TextAlignment = TextAlignment.Right;
-            Place(line, fraction, 3);
-            line.Margin = new Thickness(4, 9, 0, 9);
-            legend.Children.Add(line);
-        }
-        if (report.Length == 0)
-            legend.Children.Add(Text("No sales for this filter", 12));
-        Place(layout, legend, 1);
-        return panel;
-    }
-
+    private static readonly Brush LineBrush=Paint("#E1E6EB");
     private static Point CirclePoint(Point center, double radius, double degrees)
     {
         var angle = degrees * Math.PI / 180;
@@ -193,7 +68,7 @@ public sealed partial class ReportsView
         row.Children.Add(badge);
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(Text(title, 13));
-        words.Children.Add(Text(value, 18, true));
+        var valueLabel=Text(value,18,true);valueLabel.TextWrapping=TextWrapping.Wrap;valueLabel.TextTrimming=TextTrimming.None;words.Children.Add(valueLabel);
         row.Children.Add(words);
         return new Border
         {
@@ -237,10 +112,11 @@ public sealed partial class ReportsView
 
     private const string CalendarIcon = "M 3,5 H 21 V 22 H 3 Z M 3,10 H 21 M 8,2 V 7 M 16,2 V 7 M 7,14 H 9 M 12,14 H 14 M 17,14 H 19";
 
-    private static Grid DateField(string name, DateTime initial, Action<DateTime> change)
+    private Grid DateField(string name, DateTime initial, Action<DateTime> change)
     {
         var root = new Grid();
         var selection = new Calendar { SelectedDate = initial, DisplayDate = initial };
+        dateSetters[name]=value=>{selection.SelectedDate=value;selection.DisplayDate=value;};
         var label = Text(initial.ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture), 13, true);
         var icon = Icon(CalendarIcon, 18, Green);
         icon.Margin = new Thickness(0, 0, 9, 0);
@@ -267,7 +143,7 @@ public sealed partial class ReportsView
             if (selection.SelectedDate is not DateTime date)
                 return;
             label.Text = date.ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
-            change(date);
+            if(!settingRange)change(date);
             popup.IsOpen = false;
             button.Focus();
         };

@@ -1,0 +1,72 @@
+PASS KPI gross-discount-paid refunds reconciles
+PASS Voided and foreign branch excluded
+PASS Actual mixed allocations conserve collections
+PASS Mixed cash allocation not full receipt
+PASS Hourly actual buckets reconcile
+PASS Pending listed but not paid total
+PASS Sales summary populated
+PASS Top products reconcile original snapshot less paid return
+PASS Stored SKU used
+PASS Category net and shares reconcile
+PASS Daily net reconciles
+PASS Refund attributed to processing operator
+PASS Original cashier not assigned another operator refund
+PASS Cashier filter includes refund-only activity
+PASS Category uses saved final discount allocations
+PASS Collections remain real whole-receipt tender (no category split invented)
+PASS Card filter matches mixed receipt
+PASS Mixed filter supported
+PASS Voided status never contributes finance
+PASS Missing historical costs never invented
+PASS Current-cost estimate explicit; sellable returns reverse estimated COGS
+PASS Estimated profit arithmetic
+PASS Applied and manual discounts counted once
+PASS Offer type filter
+PASS Refund details distinguish pending and completed
+PASS Payment reconciliation net allocations
+PASS Starter stock hides costs
+PASS Current inventory independent of sales range
+PASS Low stock filter handles weighted stock
+PASS Weighted current stock retained
+PASS Stock value explicitly current-cost estimate
+PASS Sensitive edition/manager report access
+PASS Sensitive cost calculation rejects cashier
+PASS Direct model report gate
+PASS Tax/multi-branch unavailable without integrations
+PASS Cross branch blocked
+PASS Unverified Advanced session blocked
+PASS Invalid date range rejected
+PASS Last month preset
+PASS Seven day preset inclusive
+PASS This month preset
+PASS Yesterday preset
+PASS Daily grouping includes zero dates
+PASS Weekly grouping includes old sale and refunds
+PASS Monthly grouping reconciles
+PASS Configured timezone groups UTC previous date correctly
+PASS Bad split allocations fail visibly
+PASS UTF8 CSV headings and complete filtered rows
+PASS CSV negative numeric values remain numeric
+PASS CSV formula injection escaped
+PASS Large dataset aggregates accurately
+20,000 receipts calculation: 97 ms
+PASS Empty state no invented financial data
+PASS Empty report 0
+PASS Empty report 1
+PASS Empty report 2
+PASS Empty report 3
+PASS Empty report 4
+PASS Empty report 5
+PASS Empty report 6
+PASS Empty report 7
+PASS Empty report 8
+PASS Empty report 9
+PASS Profit category grouping uses each product cost
+PASS Missing cash drawer balances explicitly unavailable
+PASS Entire store-local end date inclusive
+PASS Refund date uses later settlement, not return creation
+PASS Missing catalog costs do not become zero profit cost
+PASS Every report has a valid table or explicit unavailable state
+PASS Zero-value return is not mislabeled pending money
+PASS Invalid negative persisted refund fails visibly
+70 assertions passed

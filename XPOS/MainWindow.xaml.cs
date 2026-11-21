@@ -51,7 +51,7 @@ public partial class MainWindow : Window
             }, openMessaging)),
             new("Offers", DashboardIcons.Tag, new OffersView(() => products.OfferProducts)),
             new("Sales History", DashboardIcons.Receipt, new SalesView(plan,isAdministrator)),
-            new("Reports", DashboardIcons.Report, new ReportsView()),
+            new("Reports", DashboardIcons.Report, new ReportsView(plan,isAdministrator)),
             new("Finance", DashboardIcons.Coins, new FinanceView()),
             new("Settings", DashboardIcons.Settings, new SettingsView(customers))
         };
