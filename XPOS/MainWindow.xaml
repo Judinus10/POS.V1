@@ -50,9 +50,12 @@
      <Button Style="{StaticResource CaptionButton}" Content="□" Click="ToggleWindowSize" AutomationProperties.Name="Maximize or restore"/>
      <Button Style="{StaticResource CaptionButton}" Content="×" Click="CloseWindow" AutomationProperties.Name="Close"/>
     </StackPanel>
-    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+     <Button x:Name="AccountsButton" Content="Users" Click="ManageAccounts" Margin="0,0,8,0" Padding="8,4"/>
+     <Button Content="Password" Click="ChangePassword" Margin="0,0,8,0" Padding="8,4"/>
+     <Button Content="Sign out" Click="SignOut" Margin="0,0,12,0" Padding="8,4"/>
      <Path Width="19" Height="19" Stretch="Uniform" Stroke="#176500" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 2,4 H 22 V 17 H 2 Z M 12,17 V 21 M 6,21 H 18" Margin="0,0,9,0"/>
-     <TextBlock Text="Local mode" FontSize="16"/>
+     <TextBlock x:Name="CurrentOperatorLabel" FontSize="14" VerticalAlignment="Center" MaxWidth="190" TextTrimming="CharacterEllipsis"/>
     </StackPanel>
    </DockPanel>
   </Border>

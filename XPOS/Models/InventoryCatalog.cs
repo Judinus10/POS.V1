@@ -1,3 +1,4 @@
+using Xpos.Application.Security;
 using System.IO;
 using System.Text.Json;
 
@@ -18,6 +19,8 @@ internal static class InventoryCatalog
     internal static ProductCatalog Adjust(Guid productId, string operation, decimal quantity, string reason,
         string reference, string actor, decimal expectedStock, Guid operationId) => LocalPosStore.Update(document =>
     {
+        OperationAccess.Require(Permission.Products);
+        OperationAccess.RequireActor(actor);
         var catalog = document.Get("products", () => new ProductCatalog([], []));
         var repeated = catalog.Movements.FirstOrDefault(item => item.OperationId == operationId);
         if (repeated != null)

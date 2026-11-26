@@ -1,3 +1,4 @@
+using Xpos.Application.Security;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
@@ -100,6 +101,7 @@ public sealed partial class SettingsView : UserControl
 
     private void Save()
     {
+        if (!AccessPolicy.Allows(App.Auth.Current, Permission.Settings)) { Ui.Notice("Settings access denied."); return; }
         if (!ValidateDraft())
             return;
         try
@@ -138,6 +140,7 @@ public sealed partial class SettingsView : UserControl
 
     private void Reset()
     {
+        if (!AccessPolicy.Allows(App.Auth.Current, Permission.Settings)) { Ui.Notice("Settings access denied."); return; }
         if (MessageBox.Show(Window.GetWindow(this), $"Reset {SettingDefinitions.Pages[section].Title} to its default values?",
             "Reset Section", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
@@ -157,6 +160,7 @@ public sealed partial class SettingsView : UserControl
 
     private void ChangeLogo()
     {
+        if (!AccessPolicy.Allows(App.Auth.Current, Permission.Settings)) { Ui.Notice("Settings access denied."); return; }
         var picker = new OpenFileDialog { Filter = "PNG or JPEG images|*.png;*.jpg;*.jpeg" };
         if (picker.ShowDialog() != true)
             return;
@@ -194,6 +198,7 @@ public sealed partial class SettingsView : UserControl
 
     private void ExportSettings()
     {
+        if (!AccessPolicy.Allows(App.Auth.Current, Permission.Settings)) { Ui.Notice("Settings access denied."); return; }
         if (!ValidateDraft())
             return;
         var dialog = new SaveFileDialog { Filter = "XPOS settings (*.json)|*.json", FileName = "xpos-settings.json" };
@@ -212,6 +217,7 @@ public sealed partial class SettingsView : UserControl
 
     private void ImportSettings()
     {
+        if (!AccessPolicy.Allows(App.Auth.Current, Permission.Settings)) { Ui.Notice("Settings access denied."); return; }
         var dialog = new OpenFileDialog { Filter = "XPOS settings (*.json)|*.json" };
         if (dialog.ShowDialog() != true)
             return;

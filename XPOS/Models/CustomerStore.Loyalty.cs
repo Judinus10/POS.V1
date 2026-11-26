@@ -1,3 +1,4 @@
+using Xpos.Application.Security;
 using System.IO;
 using System.Text.Json;
 
@@ -15,12 +16,14 @@ public sealed partial class CustomerStore
 
     public void SetCustomerActive(Guid id, bool active) => Change(current =>
     {
+        OperationAccess.Require(Permission.Customers);
         if (!current.Customers.Any(p => p.Id == id)) throw new InvalidOperationException("This customer no longer exists.");
         return current with { Customers = current.Customers.Select(p => p.Id == id ? p with { Active = active } : p).ToArray() };
     });
 
     public void DeleteCustomer(Guid id) => Change(current =>
     {
+        OperationAccess.Require(Permission.Customers);
         if (current.Purchases.Any(p => p.CustomerId == id) || current.LoyaltyHistory.Any(p => p.CustomerId == id))
             throw new InvalidOperationException("This customer has purchase or loyalty history. Deactivate the account to preserve those records.");
         if (!current.Customers.Any(p => p.Id == id)) throw new InvalidOperationException("This customer no longer exists.");

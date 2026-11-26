@@ -1,3 +1,4 @@
+using Xpos.Application.Security;
 using System.IO;
 using System.Text.Json;
 
@@ -54,6 +55,7 @@ public sealed partial class CustomerStore
 
     public void SaveCustomer(Customer customer)
     {
+        OperationAccess.Require(Permission.Customers);
         var errors = CustomerRules.Validate(customer);
         if (errors.Count > 0) throw new InvalidOperationException(errors.First().Value);
         var normalized = customer with { Name = customer.Name.Trim(), Phone = CustomerRules.NormalizePhone(customer.Phone),
@@ -71,15 +73,18 @@ public sealed partial class CustomerStore
     public void SetSpendPerPoint(decimal amount) => SetLoyalty(amount > 0, amount, Data.RoundPointsToNearest);
     public void SetLoyalty(bool enabled, decimal amount, bool roundToNearest)
     {
+        OperationAccess.Require(Permission.Settings);
         if (amount < 0 || (enabled && amount == 0)) throw new InvalidOperationException("Enter an amount greater than zero to enable points.");
         Change(current => current with { SpendPerPoint = amount, LoyaltyEnabled = enabled, RoundPointsToNearest = roundToNearest });
     }
-    public void RecordMessageDraft(string channel, string recipient) => Change(current => current with
-        { MessageDrafts = [.. current.MessageDrafts, new CustomerMessageDraft(DateTime.Now, channel, recipient)] });
+    public void RecordMessageDraft(string channel, string recipient) { OperationAccess.Require(Permission.Messaging); Change(current => current with
+        { MessageDrafts = [.. current.MessageDrafts, new CustomerMessageDraft(DateTime.Now, channel, recipient)] }); }
 
     public int CompleteSale(Guid? customer, decimal total, string items, int? itemCount = null,
         IReadOnlyList<StockSaleLine>? stockLines = null, Guid? operationId = null, bool applyInventory = true, string? paymentMethod = null, SaleQuote? pricing = null, decimal? cashReceived = null)
     {
+        OperationAccess.Require(Permission.Checkout);
+        if (pricing != null && (pricing.RequestedBillDiscount > 0 || pricing.Inputs.Any(x => x.ManualDiscount > 0 || x.ManualOverride))) OperationAccess.Require(Permission.ManualDiscount);
         EnsureLoaded();
         if (total < 0) throw new InvalidOperationException("Sale total cannot be negative.");
         var operation = operationId ?? Guid.NewGuid();

@@ -9,18 +9,21 @@ namespace Xpos.UI.Views;
 
 public partial class CheckoutView
 {
-    private ProductsView? inventorySource;
+    private IReadOnlyList<CheckoutInventoryItem> inventoryItems = [];
+    private bool inventoryCatalogAvailable;
     private bool inventoryTracking;
     private bool inventorySettingsAvailable = true;
 
     private void RefreshInventoryContext()
     {
-        var window = Window.GetWindow(this);
-        if (window?.FindName("Navigation") is ItemsControl navigation)
-            inventorySource = navigation.Items.OfType<NavigationPage>()
-                .Select(page => page.View).OfType<ProductsView>().FirstOrDefault();
-
-        inventorySource?.RefreshInventorySnapshot();
+        try
+        {
+            inventoryItems = InventoryCatalog.Read().Products.Select(entry => new CheckoutInventoryItem(entry.Barcode, entry.Name, entry.Category, entry.Unit,
+                entry.Price, entry.Stock, entry.Active) { Image=ProductsView.ProductImage(entry), TrackInventory=entry.TrackInventory, Id=entry.Id, CheckoutBarcode=entry.CheckoutBarcode }).ToArray();
+            inventoryCatalogAvailable = true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        { inventoryItems = []; inventoryCatalogAvailable = false; }
         PopulateCategories();
         var path = Path.Combine(App.Backend.DirectoryPath, "settings.json");
         try
@@ -40,7 +43,7 @@ public partial class CheckoutView
         }
     }
 
-    private IReadOnlyList<CheckoutInventoryItem> InventoryItems() => inventorySource?.CheckoutInventory ?? [];
+    private IReadOnlyList<CheckoutInventoryItem> InventoryItems() => inventoryItems;
 
     private CheckoutInventoryItem? InventoryFor(Product product) => InventoryItems()
         .FirstOrDefault(item => CheckoutKey(item) == product.Barcode) ?? InventoryItems()
@@ -65,7 +68,7 @@ public partial class CheckoutView
 
     private bool CanSetProductQuantity(Product product, decimal quantity)
     {
-        if (!inventorySettingsAvailable || (inventoryTracking && inventorySource == null))
+        if (!inventorySettingsAvailable || !inventoryCatalogAvailable)
         {
             Ui.Notice("Inventory settings or product data could not be loaded. Reopen Checkout and try again.");
             return false;

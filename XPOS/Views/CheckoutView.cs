@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using Xpos.UI.Controls;
 using Xpos.UI.Models;
+using Xpos.Application.Security;
 
 namespace Xpos.UI.Views;
 
@@ -51,6 +52,7 @@ public partial class CheckoutView : UserControl
     private int? selection;
 
     public IReadOnlyList<HeldBill> HeldBills => held;
+    internal bool HasPendingWork => cart.Count > 0 || held.Count > 0;
 
     public CheckoutView(bool includeDashboardSamples = false, CustomerStore? customers = null)
     {
@@ -323,6 +325,7 @@ public partial class CheckoutView : UserControl
 
     private void SetDiscount(bool item)
     {
+        if (!AccessPolicy.Allows(App.Auth.Current, Permission.ManualDiscount)) { Ui.Notice("Sign in as a manager to apply manual discounts."); return; }
         if (cart.Count == 0)
             return;
         if (item && selection is null)

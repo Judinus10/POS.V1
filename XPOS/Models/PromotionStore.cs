@@ -1,3 +1,4 @@
+using Xpos.Application.Security;
 using System.IO;
 using System.Text.Json;
 
@@ -35,6 +36,7 @@ internal static class PromotionStore
     }
     internal static PromotionCatalog Save(Promotion offer, long expectedRevision, PromotionIdentity[]? identities = null) => LocalPosStore.Update(doc =>
     {
+        OperationAccess.Require(Permission.Offers);
         var catalog = From(doc);
         if (catalog.Revision != expectedRevision) throw new InvalidOperationException("Offers changed elsewhere. Reopen this dialog before saving.");
         var prior = catalog.Offers.FirstOrDefault(o => o.Id == offer.Id);
@@ -69,6 +71,7 @@ internal static class PromotionStore
     });
     internal static bool Remove(Guid id, long expectedRevision) => LocalPosStore.Update(doc =>
     {
+        OperationAccess.Require(Permission.Offers);
         var current = From(doc);
         if (current.Revision != expectedRevision) throw new InvalidOperationException("Offers changed. Refresh and try again.");
         if (!current.Offers.Any(o => o.Id == id)) throw new InvalidOperationException("This offer no longer exists.");

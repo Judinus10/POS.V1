@@ -35,7 +35,6 @@ public partial class ProductsView : UserControl
     private readonly StackPanel paging = new() { Orientation = Orientation.Horizontal };
     private readonly TextBlock pageInfo = new();
     private readonly TextBlock[] counts = [new(), new(), new(), new()];
-    private readonly BitmapImage reference = new(new Uri("pack://application:,,,/Assets/ProductsReference.png"));
     private int page;
     private string? selectedBarcode = "8901234560012";
 

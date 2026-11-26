@@ -1,3 +1,5 @@
+using Xpos.Application.Security;
+using Xpos.Infrastructure.Security;
 using System.Text.Json;
 using Xpos.Infrastructure;
 using Xpos.UI.Models;
@@ -31,6 +33,47 @@ try
     var clean = new SqlitePosStore(Path.Combine(folder, "clean"), importLegacy: false);
     Check(!clean.Read(d => d.Contains("products")), "Clean database must be empty");
     Console.WriteLine("Foundation checks passed.");
+    var auth = new LocalAuthentication(folder);
+    Check(auth.NeedsSetup, "New security store must require setup");
+    var ownerPassword = "Owner-test-password-123";
+    var recovery = auth.Setup("Test Shop", "Main", "Counter 1", "owner", ownerPassword);
+    Check(!auth.NeedsSetup && auth.Shop.BranchId == "local", "Shop identity missing");
+    Denied(() => auth.Setup("Other", "Main", "Counter 2", "other", ownerPassword));
+    Check(!auth.SignIn("owner", ""), "Empty password accepted");
+    Check(auth.SignIn("OWNER", ownerPassword), "Valid owner credentials rejected");
+    Check(AccessPolicy.Allows(auth.Current, Permission.ManageUsers), "Owner rights missing");
+    auth.CreateUser("cashier", UserRole.Cashier, "Temporary-password-123");
+    Denied(() => auth.CreateUser("CASHIER", UserRole.Manager, ownerPassword));
+    Denied(() => auth.SetActive("owner", false));
+    auth.SignOut();
+    Check(auth.Current == null, "Session not cleared");
+    Check(auth.SignIn("cashier", "Temporary-password-123"), "Cashier login failed");
+    Check(!AccessPolicy.Allows(auth.Current, Permission.Checkout), "Temporary password bypass");
+    auth.ChangePassword("Temporary-password-123", "Cashier-new-password-123");
+    Check(AccessPolicy.Allows(auth.Current, Permission.Checkout), "Cashier checkout denied");
+    Check(!AccessPolicy.Allows(auth.Current, Permission.Refund) && !AccessPolicy.Allows(auth.Current, Permission.ManualDiscount), "Cashier elevated permissions");
+    Denied(() => auth.CreateUser("intruder", UserRole.Manager, ownerPassword));
+    auth.SignOut();
+    for (int i=0; i<5; i++) Check(!auth.SignIn("cashier", "wrong-password"), "Wrong password accepted");
+    var reopenedAuth = new LocalAuthentication(folder);
+    Check(!reopenedAuth.SignIn("cashier", "Cashier-new-password-123"), "Lockout not persisted");
+    Check(reopenedAuth.SignIn("owner", ownerPassword), "Owner login after reopening failed");
+    reopenedAuth.ResetUser("cashier", "New-temporary-password-123");
+    reopenedAuth.SetActive("cashier", false);
+    reopenedAuth.SignOut();
+    Check(!reopenedAuth.SignIn("cashier", "New-temporary-password-123"), "Disabled user signed in");
+    var replacement = reopenedAuth.RecoverOwner(recovery, "Recovered-owner-password-123");
+    Check(replacement != recovery, "Recovery code not rotated");
+    Denied(() => reopenedAuth.RecoverOwner(recovery, "Another-owner-password-123"));
+    Check(!reopenedAuth.SignIn("owner", ownerPassword), "Old owner password accepted");
+    Check(reopenedAuth.SignIn("owner", "Recovered-owner-password-123"), "Recovered owner cannot sign in");
+    reopenedAuth.SignOut();
+    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + auth.DatabasePath))
+    {
+        connection.Open(); using var cmd=connection.CreateCommand(); cmd.CommandText="SELECT password_hash FROM users";
+        using var reader=cmd.ExecuteReader(); while(reader.Read()) Check(reader.GetString(0).StartsWith("600000:") && !reader.GetString(0).Contains("password"), "Expected salted password hash");
+    }
+    Console.WriteLine("Phase 2 authentication checks passed.");
 }
 finally
 {
@@ -38,3 +81,5 @@ finally
     Directory.Delete(folder, recursive: true);
 }
 static void Check(bool result, string message) { if (!result) throw new Exception(message); }
+
+static void Denied(Action action) { try { action(); } catch (InvalidOperationException) { return; } throw new Exception("Expected operation to be denied"); }

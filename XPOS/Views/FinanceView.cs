@@ -1,3 +1,4 @@
+using Xpos.Application.Security;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -91,6 +92,7 @@ public sealed partial class FinanceView : UserControl
 
     private void AddMovement(string kind)
     {
+        if (!AccessPolicy.Allows(App.Auth.Current, Permission.Finance)) { Ui.Notice("Finance access denied."); return; }
         if (closed.ContainsKey(date))
             return;
 
@@ -114,6 +116,7 @@ public sealed partial class FinanceView : UserControl
 
     private void CloseDay()
     {
+        if (!AccessPolicy.Allows(App.Auth.Current, Permission.Finance)) { Ui.Notice("Finance access denied."); return; }
         if(actualLedger!=null){Ui.Notice("Real drawer opening balances and closing persistence are not connected. Recorded cash sales and refunds are shown, but a reliable day close is not available yet.");return;}
         if (closed.ContainsKey(date))
             return;

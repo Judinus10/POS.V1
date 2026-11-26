@@ -6,75 +6,52 @@ namespace Xpos.UI.Views;
 
 public partial class LoginWindow : Window
 {
-    private const string PreviewOperator = "Operator";
-    private const string PreviewPassword = "";
-
     private static readonly string OperatorPreferencePath = Path.Combine(App.Backend.DirectoryPath, "remember-operator.txt");
+    private bool initialSetupChecked;
 
     public LoginWindow()
     {
         InitializeComponent();
-        OperatorName.Text = PreviewOperator;
-        RememberOperator.IsChecked = File.Exists(OperatorPreferencePath);
+        try { if (File.Exists(OperatorPreferencePath)) { OperatorName.Text=File.ReadAllText(OperatorPreferencePath).Trim(); RememberOperator.IsChecked=true; } }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrEmpty(OperatorName.Text))
-            OperatorName.Focus();
-        else
-            HiddenPassword.Focus();
+        if (!initialSetupChecked)
+        {
+            initialSetupChecked=true;
+            try { if (App.Auth.NeedsSetup && !AccountDialogs.Setup(this, App.Auth)) Feedback.Text="Complete shop setup to sign in."; }
+            catch (Exception) { Feedback.Text="Could not open shop setup. Check local storage."; }
+        }
+        if (string.IsNullOrEmpty(OperatorName.Text)) OperatorName.Focus(); else HiddenPassword.Focus();
     }
 
     private void SignIn(object sender, RoutedEventArgs e)
     {
-        var enteredPassword = VisiblePassword.IsVisible ? VisiblePassword.Text : HiddenPassword.Password;
-        if (!string.Equals(OperatorName.Text.Trim(), PreviewOperator, StringComparison.OrdinalIgnoreCase) ||
-            enteredPassword != PreviewPassword)
-        {
-            Feedback.Text = "Use Operator and leave the password empty.";
-            if (VisiblePassword.IsVisible)
-                VisiblePassword.Focus();
-            else
-                HiddenPassword.Focus();
-            return;
-        }
-
-        RememberOperatorPreference();
-
-        MainWindow? dashboardWindow = null;
-        var app = Application.Current;
-        var previousShutdownMode = app.ShutdownMode;
+        var password=VisiblePassword.IsVisible?VisiblePassword.Text:HiddenPassword.Password;
+        HiddenPassword.Clear(); VisiblePassword.Clear();
+        MainWindow? dashboardWindow=null;
+        var app=Application.Current; var previousShutdownMode=app.ShutdownMode;
         try
         {
-            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            dashboardWindow = new MainWindow();
-            dashboardWindow.Show();
-            app.MainWindow = dashboardWindow;
-            app.ShutdownMode = previousShutdownMode;
-            Close();
+            if(App.Auth.NeedsSetup) { AccountDialogs.Setup(this,App.Auth); return; }
+            if(!App.Auth.SignIn(OperatorName.Text,password)) { Feedback.Text="Invalid credentials or account temporarily locked."; return; }
+            if(App.Auth.Current!.MustChangePassword && !AccountDialogs.ChangePassword(this,App.Auth)) { App.Auth.SignOut(); return; }
+            var identity=App.Auth.Current!;
+            app.Properties["OperatorName"]=identity.Username; app.Properties["BranchId"]=identity.BranchId; app.Properties["BranchAuthorized"]=true;
+            RememberOperatorPreference();
+            app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
+            dashboardWindow=new MainWindow(); dashboardWindow.Show(); app.MainWindow=dashboardWindow;
+            app.ShutdownMode=previousShutdownMode; Close();
         }
-        catch (Exception error)
+        catch(Exception error)
         {
-            app.MainWindow = this;
-            dashboardWindow?.Close();
-            app.ShutdownMode = previousShutdownMode;
-            var cause = error.GetBaseException();
-            Feedback.Text = "Dashboard could not open. See the error details.";
-            var details = error.ToString();
-            try
-            {
-                var folder = Path.GetDirectoryName(OperatorPreferencePath)!;
-                Directory.CreateDirectory(folder);
-                var log = Path.Combine(folder, "startup-error.log");
-                File.WriteAllText(log, details);
-                details = cause.Message + Environment.NewLine + Environment.NewLine + "Details saved to " + log;
-            }
-            catch (Exception logError) when (logError is IOException or UnauthorizedAccessException)
-            {
-                details = cause.Message;
-            }
-            MessageBox.Show(this, details, "XPOS startup error", MessageBoxButton.OK, MessageBoxImage.Error);
+            app.MainWindow=this; dashboardWindow?.Close(); app.ShutdownMode=previousShutdownMode;
+            try { App.Auth.SignOut(); } catch(Exception) { }
+            app.Properties.Remove("OperatorName"); app.Properties.Remove("BranchId"); app.Properties.Remove("BranchAuthorized");
+            Feedback.Text="Could not open the POS. Check local storage.";
+            try { File.AppendAllText(Path.Combine(App.Backend.DirectoryPath,"login-error.log"),$"{DateTimeOffset.UtcNow:O} {error.GetType().FullName} ({error.HResult})\n"); } catch(Exception) { }
         }
     }
 
@@ -106,8 +83,8 @@ public partial class LoginWindow : Window
 
     private void ShowPasswordHelp(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show(this, "UI preview credentials\nOperator: Operator\nPassword: leave empty",
-            "XPOS Grocery", MessageBoxButton.OK, MessageBoxImage.Information);
+        try { if (App.Auth.NeedsSetup) AccountDialogs.Setup(this, App.Auth); else AccountDialogs.Recover(this, App.Auth); }
+        catch (Exception) { Feedback.Text="Recovery could not be opened."; }
     }
 
     private void RememberOperatorPreference()
@@ -117,7 +94,7 @@ public partial class LoginWindow : Window
             if (RememberOperator.IsChecked == true)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(OperatorPreferencePath)!);
-                File.WriteAllText(OperatorPreferencePath, PreviewOperator);
+                File.WriteAllText(OperatorPreferencePath, App.Auth.Current!.Username);
             }
             else
             {
@@ -126,11 +103,11 @@ public partial class LoginWindow : Window
         }
         catch (IOException)
         {
-            // A local preference failure should allow preview sign-in to continue.
+            // A local preference failure should allow sign-in to continue.
         }
         catch (UnauthorizedAccessException)
         {
-            // A local preference failure should allow preview sign-in to continue.
+            // A local preference failure should allow sign-in to continue.
         }
     }
 }

@@ -1,3 +1,4 @@
+using Xpos.Application.Security;
 using Xpos.UI.Models;
 using System.IO;
 using System.Text.Json;
@@ -70,6 +71,7 @@ public partial class ProductsView
 
     private bool CommitCatalog(IEnumerable<ProductRecord> products, IEnumerable<string>? addedCategories = null)
     {
+        if (!AccessPolicy.Allows(App.Auth.Current, Permission.Products)) { Ui.Notice("Product changes require a manager."); return false; }
         if (savingCatalog) return false;
         if (!catalogAvailable) { Ui.Notice("Restore the local POS data before making changes."); return false; }
         savingCatalog = true;

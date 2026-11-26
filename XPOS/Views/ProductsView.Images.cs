@@ -8,7 +8,8 @@ namespace Xpos.UI.Views;
 
 public partial class ProductsView
 {
-    private readonly Dictionary<string, ImageSource> imageCache = [];
+    private static readonly Dictionary<string, ImageSource> imageCache = [];
+    private static readonly Lazy<BitmapImage> ProductImageReference = new(() => new BitmapImage(new Uri("pack://application:,,,/Assets/ProductsReference.png")));
     private static readonly Lazy<ImageSource> DefaultProductLogo = new(() =>
     {
         var image = new BitmapImage();
@@ -73,7 +74,7 @@ public partial class ProductsView
         return image;
     }
 
-    private ImageSource ProductImage(ProductRecord entry)
+    internal static ImageSource ProductImage(ProductRecord entry)
     {
         var key = $"{entry.Id}:{entry.ImagePath}:{entry.Photo}";
         if (imageCache.TryGetValue(key, out var cached)) return cached;
@@ -87,7 +88,7 @@ public partial class ProductsView
             }
             else if (entry.Photo > 0)
             {
-                image = new CroppedBitmap(reference, new System.Windows.Int32Rect(347, 407 + (entry.Photo - 1) * 59, 76, 55));
+                image = new CroppedBitmap(ProductImageReference.Value, new System.Windows.Int32Rect(347, 407 + (entry.Photo - 1) * 59, 76, 55));
                 image.Freeze();
             }
             if (image != null) imageCache[key] = image;

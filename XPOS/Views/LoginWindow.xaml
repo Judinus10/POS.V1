@@ -91,7 +91,7 @@
      </DockPanel>
     </Border>
 
-    <CheckBox x:Name="RememberOperator" Canvas.Top="491" Content="Remember me"
+    <CheckBox x:Name="RememberOperator" Canvas.Top="491" Content="Remember username"
      FontSize="20" Foreground="#121313" VerticalContentAlignment="Center"/>
     <Button Canvas.Top="485" Canvas.Right="0" Content="Forgot password?" Click="ShowPasswordHelp"
      Style="{StaticResource Link}"/>

@@ -1,3 +1,4 @@
+using Xpos.Application.Security;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -24,6 +25,7 @@ internal static class SalesManagementStore
     }
     internal static SaleReturn Process(ReturnRequest request,SalesAccess access)
     {
+        OperationAccess.Require(Permission.Refund); OperationAccess.RequireActor(access.Operator);
         var result=LocalPosStore.Update(d=>
         {
             var state=From(d);var data=state.Management;var fingerprint=Fingerprint(request);
@@ -78,6 +80,7 @@ internal static class SalesManagementStore
     }
     internal static RefundPayment SettlePending(Guid returnId,Guid operation,string reference,bool externallyConfirmed,SalesAccess access)
     {
+        OperationAccess.Require(Permission.Refund); OperationAccess.RequireActor(access.Operator);
         var payment=LocalPosStore.Update(d=>
         {
             var state=From(d);var data=state.Management;var returned=data.Returns.SingleOrDefault(r=>r.Id==returnId)??throw new InvalidOperationException("Return not found.");
