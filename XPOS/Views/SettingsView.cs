@@ -31,6 +31,7 @@ public sealed partial class SettingsView : UserControl
         public string ReceiptFooter { get; init; } = "Thank you for shopping with us.";
         public string Paper { get; init; } = "80 mm";
         public string Printer { get; init; } = "System default";
+        public Dictionary<string, string> Values { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
     private static readonly string SettingsPath = Path.Combine(
@@ -38,6 +39,7 @@ public sealed partial class SettingsView : UserControl
 
     private readonly ContentControl content = new();
     private readonly StackPanel menu = new();
+    private readonly TextBox search = new();
     private readonly TextBlock feedback = Label("", 13);
     private Preferences draft = new();
     private int section;
@@ -59,8 +61,42 @@ public sealed partial class SettingsView : UserControl
             feedback.Text = "Saved settings could not be loaded.";
         }
 
+        SeedSettings();
         Content = Build();
         DisplaySection();
+    }
+
+    private void SeedSettings()
+    {
+        foreach (var item in SettingDefinitions.All)
+            if (!draft.Values.ContainsKey(item.Key)) draft.Values[item.Key] = item.Default;
+    }
+
+    private FrameworkElement ConfigPage(int index)
+    {
+        var definition = SettingDefinitions.Pages[index];
+        var page = new StackPanel { Margin = new Thickness(2, 0, 3, 16) };
+        page.Children.Add(Heading(definition.Title, definition.Caption, DashboardIcons.Settings, 24, 34));
+        foreach (var group in definition.Groups)
+        {
+            var fields = new StackPanel();
+            fields.Children.Add(Label(group.Title, 16, true, Green));
+            fields.Children.Add(Label(group.Description, 13, color: Paint("#626975")));
+            foreach (var item in group.Items)
+            {
+                var value = draft.Values.GetValueOrDefault(item.Key, item.Default);
+                if (item.Kind == "toggle")
+                    fields.Children.Add(Toggle(item.Label, value == "true", enabled => draft.Values[item.Key] = enabled ? "true" : "false"));
+                else if (item.Kind == "choice")
+                    fields.Children.Add(Preference(item.Label, Choice(value, item.Options!, selected => draft.Values[item.Key] = selected), 1));
+                else
+                    fields.Children.Add(Field(item.Label, value, updated => draft.Values[item.Key] = updated, item.Kind == "multiline"));
+            }
+            var card = Card(fields, 16);
+            card.Margin = new Thickness(0, 12, 0, 0);
+            page.Children.Add(card);
+        }
+        return page;
     }
 
     private void Save()
@@ -103,17 +139,26 @@ public sealed partial class SettingsView : UserControl
 
     private void Reset()
     {
-        if (MessageBox.Show(Window.GetWindow(this), "Reset these settings to their default values?",
-            "Reset to Default", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (MessageBox.Show(Window.GetWindow(this), $"Reset {SettingDefinitions.Pages[section].Title} to its default values?",
+            "Reset Section", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
-        draft = new();
+        if (section == 0)
+        {
+            draft = draft with { Name = "XPOS Grocery", Address = "No. 123, Station Road,\nJaffna, Sri Lanka", Phone = "+94 77 123 4567", Email = "info@xposgrocery.lk", TaxNumber = "TIN-001234567", Currency = "LKR – Sri Lankan Rupee (LKR)" };
+            foreach (var key in new[] { "owner", "website", "business_reg", "timezone", "date_format", "time_format" }) draft.Values.Remove(key);
+            SeedSettings();
+        }
+        else
+        {
+            foreach (var item in SettingDefinitions.Pages[section].Groups.SelectMany(group => group.Items)) draft.Values[item.Key] = item.Default;
+        }
         DisplaySection();
-        feedback.Text = "Defaults restored. Save Changes to apply them.";
+        feedback.Text = "This section's defaults are restored. Save Changes to apply them.";
     }
 
     private void ChangeLogo()
     {
-        var picker = new OpenFileDialog { Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp" };
+        var picker = new OpenFileDialog { Filter = "PNG or JPEG images|*.png;*.jpg;*.jpeg" };
         if (picker.ShowDialog() != true)
             return;
         try

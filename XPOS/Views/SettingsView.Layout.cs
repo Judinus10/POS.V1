@@ -16,10 +16,14 @@ public sealed partial class SettingsView
     private const string Check = "M 3,12 L 9,18 L 22,4";
     private const string ImageIcon = "M 2,3 H 22 V 21 H 2 Z M 2,18 L 8,11 L 12,15 L 16,9 L 22,15";
     private const string Trash = "M 3,6 H 21 M 8,6 V 3 H 16 V 6 M 5,6 L 6,22 H 18 L 19,6 M 10,10 V 18 M 14,10 V 18";
-    private static readonly (string Name, string Glyph)[] Sections =
+    private static readonly (string Group, string Name, string Glyph)[] Sections =
     [
-        ("Shop Information", Store), ("Receipt & Print", DashboardIcons.Receipt), ("Printer Setup", DashboardIcons.Printer),
-        ("Backup & Restore", DashboardIcons.Coins), ("License & Activation", Key), ("Loyalty Settings", CustomerUi.Star), ("System", Sliders)
+        ("BUSINESS", "Shop Information", Store), ("BUSINESS", "Checkout & Sales", Sliders),
+        ("BUSINESS", "Inventory & Products", DashboardIcons.Coins), ("BUSINESS", "Payment & Tax", DashboardIcons.Coins),
+        ("BUSINESS", "Cash Drawer & Finance", DashboardIcons.Coins), ("BUSINESS", "Loyalty Settings", CustomerUi.Star),
+        ("HARDWARE", "Receipt & Print", DashboardIcons.Receipt), ("HARDWARE", "Devices & Hardware", DashboardIcons.Printer),
+        ("ADMINISTRATION", "Users & Permissions", Key), ("ADMINISTRATION", "Backup & Restore", DashboardIcons.Coins),
+        ("ADMINISTRATION", "License & Activation", Key), ("ADMINISTRATION", "System", Sliders)
     ];
 
     private Border? settingsHeader;
@@ -41,9 +45,23 @@ public sealed partial class SettingsView
         var panel = Columns(238, 853);
         root.Children.Add(panel);
         menu.Margin = new Thickness(0, 8, 13, 0);
+        var nav = new DockPanel();
+        search.Margin = new Thickness(8, 8, 10, 12);
+        search.Height = 36;
+        search.Padding = new Thickness(10, 0, 10, 0);
+        search.FontSize = 14;
+        search.Text = "Search settings";
+        search.Foreground = Paint("#737985");
+        search.GotFocus += (_, _) => { if (search.Text == "Search settings") search.Clear(); };
+        search.LostFocus += (_, _) => { if (string.IsNullOrWhiteSpace(search.Text)) search.Text = "Search settings"; };
+        search.TextChanged += (_, _) => DisplaySection();
+        DockPanel.SetDock(search, Dock.Top);
+        nav.Children.Add(search);
+        nav.Children.Add(new ScrollViewer { Content = menu, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         var sectionNavigation = new Border
         {
-            Child = menu, BorderBrush = Paint("#EDF0F3"), BorderThickness = new Thickness(0, 0, 1, 0)
+            Child = nav, BorderBrush = Paint("#EDF0F3"), BorderThickness = new Thickness(0, 0, 1, 0)
         };
         Place(panel, sectionNavigation, 0);
 
@@ -82,10 +100,20 @@ public sealed partial class SettingsView
     private void DisplaySection()
     {
         menu.Children.Clear();
+        string? lastGroup = null;
         for (var index = 0; index < Sections.Length; index++)
         {
             var tab = index;
-            var (name, glyph) = Sections[index];
+            var (group, name, glyph) = Sections[index];
+            var query = search.Text == "Search settings" ? "" : search.Text.Trim();
+            if (query.Length > 0 && !name.Contains(query, StringComparison.OrdinalIgnoreCase) && !group.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+            if (lastGroup != group)
+            {
+                var groupLabel = Label(group, 11, true, Paint("#7A808B"));
+                groupLabel.Margin = new Thickness(13, lastGroup is null ? 5 : 17, 0, 7);
+                menu.Children.Add(groupLabel);
+                lastGroup = group;
+            }
             var selected = tab == section;
             var icon = Icon(glyph, 23, selected ? Green : Ink);
             icon.Margin = new Thickness(0, 0, 19, 0);
@@ -99,24 +127,18 @@ public sealed partial class SettingsView
                 Template = NavigationTemplate.Value, MinHeight = 46, Padding = new Thickness(15, 4, 6, 4),
                 Margin = new Thickness(0, 0, 0, 8)
             };
-            button.Click += (_, _) => { section = tab; DisplaySection(); };
+            button.Click += (_, _) => { section = tab; search.Text = "Search settings"; DisplaySection(); };
             System.Windows.Automation.AutomationProperties.SetName(button, name);
             menu.Children.Add(button);
         }
 
-        var showShopChrome = section == 5 ? Visibility.Collapsed : Visibility.Visible;
-        settingsFooter.Visibility = showShopChrome;
-        if (settingsHeader != null)
-            settingsHeader.Visibility = showShopChrome;
+        settingsFooter.Visibility = Visibility.Visible;
+        if (settingsHeader != null) settingsHeader.Visibility = Visibility.Visible;
         content.Content = section switch
         {
-            0 => ShopPage(),
-            1 => ReceiptPage(),
-            2 => PrinterPage(),
-            3 => BackupPage(),
-            4 => LicensePage(),
-            5 => LoyaltyPage(),
-            _ => SystemPage()
+            0 => ShopPage(), 5 => LoyaltyPage(), 6 => ReceiptPage(), 7 => PrinterPage(),
+            9 => BackupPage(), 10 => LicensePage(), 11 => SystemPage(),
+            _ => ConfigPage(section)
         };
     }
 
@@ -130,12 +152,15 @@ public sealed partial class SettingsView
         var profileFields = new Thickness(0, 0, 24, 0);
         var left = new StackPanel();
         left.Children.Add(Field("Shop Name *", draft.Name, value => draft = draft with { Name = value }));
+        left.Children.Add(Field("Owner Name", draft.Values.GetValueOrDefault("owner", ""), value => draft.Values["owner"] = value));
         left.Children.Add(Field("Address", draft.Address, value => draft = draft with { Address = value }, multiline: true));
         Place(identity, left, 0, profileFields);
         var middle = new StackPanel();
         middle.Children.Add(Field("Phone", draft.Phone, value => draft = draft with { Phone = value }));
         middle.Children.Add(Field("Email", draft.Email, value => draft = draft with { Email = value }));
-        middle.Children.Add(Field("Tax / Registration No. (Optional)", draft.TaxNumber, value => draft = draft with { TaxNumber = value }));
+        middle.Children.Add(Field("Website (Optional)", draft.Values.GetValueOrDefault("website", ""), value => draft.Values["website"] = value));
+        middle.Children.Add(Field("Business Registration Number", draft.Values.GetValueOrDefault("business_reg", ""), value => draft.Values["business_reg"] = value));
+        middle.Children.Add(Field("Tax Identification Number", draft.TaxNumber, value => draft = draft with { TaxNumber = value }));
         Place(identity, middle, 1, profileFields);
         Place(identity, LogoCard(), 2);
         shop.Children.Add(identity);
@@ -144,34 +169,16 @@ public sealed partial class SettingsView
         page.Children.Add(shopCard);
 
         var business = new StackPanel();
-        business.Children.Add(Heading("Business Preferences", "General settings for the application", Sliders, 21, 32));
+        business.Children.Add(Heading("Regional Preferences", "Formats used by this shop", Sliders, 21, 32));
         var preferences = Columns(1, 1);
         preferences.Margin = new Thickness(0, 14, 0, 2);
         var leftPrefs = new StackPanel();
-        leftPrefs.Children.Add(Preference("Currency", Choice(draft.Currency,
-            ["LKR – Sri Lankan Rupee (LKR)"], value => draft = draft with { Currency = value }), 1));
-        var vatField = Input(draft.Vat, value => draft = draft with { Vat = value });
-        System.Windows.Automation.AutomationProperties.SetName(vatField, "Tax / VAT Rate");
-        var percent = new DockPanel();
-        var unit = new Border
-        {
-            Child = Label("%", 15, true), Background = Paint("#ECEDEF"), Padding = new Thickness(12, 0, 12, 0),
-            CornerRadius = new CornerRadius(0, 8, 8, 0)
-        };
-        DockPanel.SetDock(unit, Dock.Right);
-        percent.Children.Add(unit);
-        percent.Children.Add(new Border { Child = vatField, Padding = new Thickness(10, 0, 10, 0) });
-        leftPrefs.Children.Add(Preference("Tax / VAT Rate", percent, 1));
-        leftPrefs.Children.Add(Toggle("Show product images in checkout", draft.Images, value => draft = draft with { Images = value }));
-        leftPrefs.Children.Add(Toggle("Enable stock tracking (Pilot)", draft.Stock, value => draft = draft with { Stock = value }));
-        Place(preferences, leftPrefs, 0, new Thickness(0, 0, 27, 0));
+        leftPrefs.Children.Add(Preference("Currency", Choice(draft.Currency, ["LKR – Sri Lankan Rupee (LKR)"], value => draft = draft with { Currency = value }), 1));
+        leftPrefs.Children.Add(Preference("Timezone", Choice(draft.Values.GetValueOrDefault("timezone", "Asia/Colombo"), ["Asia/Colombo", "UTC"], value => draft.Values["timezone"] = value), 1));
+        Place(preferences, leftPrefs, 0, new Thickness(0, 0, 20, 0));
         var rightPrefs = new StackPanel();
-        rightPrefs.Children.Add(Preference("Default Discount Type", Choice(draft.DiscountType,
-            ["Percentage (%)", "Fixed Amount (LKR)"], value => draft = draft with { DiscountType = value }), 1.25));
-        rightPrefs.Children.Add(Preference("Item Search Behavior", Choice(draft.SearchBehavior,
-            ["Name or Barcode", "Name Only", "Barcode Only"], value => draft = draft with { SearchBehavior = value }), 1.25));
-        rightPrefs.Children.Add(Toggle("Allow item discount in checkout", draft.ItemDiscount, value => draft = draft with { ItemDiscount = value }));
-        rightPrefs.Children.Add(Toggle("Play beep sound on barcode scan", draft.Beep, value => draft = draft with { Beep = value }));
+        rightPrefs.Children.Add(Preference("Date format", Choice(draft.Values.GetValueOrDefault("date_format", "dd/MM/yyyy"), ["dd/MM/yyyy", "yyyy-MM-dd", "MM/dd/yyyy"], value => draft.Values["date_format"] = value), 1));
+        rightPrefs.Children.Add(Preference("Time format", Choice(draft.Values.GetValueOrDefault("time_format", "24-hour"), ["12-hour", "24-hour"], value => draft.Values["time_format"] = value), 1));
         Place(preferences, rightPrefs, 1);
         business.Children.Add(preferences);
         var businessCard = Card(business, 16);
@@ -207,14 +214,13 @@ public sealed partial class SettingsView
         }
         else
         {
-            var mark = new Canvas { Width = 64, Height = 53, HorizontalAlignment = HorizontalAlignment.Center };
-            mark.Children.Add(new Shape { Fill = Ink, Data = Geometry.Parse("M 46,0 H 64 L 43,27 L 64,53 H 46 L 23,27 Z") });
-            mark.Children.Add(new Shape { Fill = Paint("#6BD000"), Data = Geometry.Parse("M 0,0 H 19 L 40,27 L 19,53 H 0 L 21,27 Z") });
-            preview.Children.Add(mark);
-            var wordmark = Label("XPOS Grocery", 15, true);
-            wordmark.HorizontalAlignment = HorizontalAlignment.Center;
-            wordmark.Margin = new Thickness(0, 7, 0, 0);
-            preview.Children.Add(wordmark);
+            var placeholderIcon = Icon(ImageIcon, 32, Paint("#8B919C"));
+            placeholderIcon.HorizontalAlignment = HorizontalAlignment.Center;
+            preview.Children.Add(placeholderIcon);
+            var placeholder = Label("Upload your shop logo", 13, color: Paint("#626975"));
+            placeholder.HorizontalAlignment = HorizontalAlignment.Center;
+            placeholder.Margin = new Thickness(0, 8, 0, 0);
+            preview.Children.Add(placeholder);
         }
         var frame = Card(preview, 8);
         frame.Height = 122;
@@ -259,18 +265,27 @@ public sealed partial class SettingsView
         return card;
     }
 
-    private Border ReceiptPage()
+    private FrameworkElement ReceiptPage()
     {
-        var body = SectionBody("Receipt & Print", "Customize receipt paper size and footer text", DashboardIcons.Receipt);
-        body.Children.Add(Preference("Paper width", Choice(draft.Paper, ["80 mm", "58 mm"],
-            value => draft = draft with { Paper = value }), 1));
-        body.Children.Add(Field("Receipt footer", draft.ReceiptFooter, value => draft = draft with { ReceiptFooter = value }, multiline: true));
-        body.Children.Add(Toggle("Show shop logo on receipts", draft.DisplayLogo, value => draft = draft with { DisplayLogo = value }));
-        return Card(body, 16);
+        var page = new StackPanel();
+        page.Children.Add(ConfigPage(6));
+        var preview = new StackPanel();
+        preview.Children.Add(Label("RECEIPT PREVIEW", 12, true, Green));
+        preview.Children.Add(Label(draft.Name, 17, true));
+        preview.Children.Add(Label(draft.Address.Replace("\n", ", "), 13));
+        preview.Children.Add(Label("Rice 5 kg                 1 × LKR 1,850.00", 13));
+        preview.Children.Add(Label("Milk 1 L                    2 × LKR   520.00", 13));
+        preview.Children.Add(Label("TOTAL                              LKR 2,370.00", 15, true));
+        preview.Children.Add(Label(draft.ReceiptFooter, 13));
+        var receipt = Card(preview, 18);
+        receipt.Margin = new Thickness(0, 12, 0, 0);
+        page.Children.Add(receipt);
+        return page;
     }
 
-    private Border PrinterPage()
+    private FrameworkElement PrinterPage()
     {
+        var page = new StackPanel();
         var body = SectionBody("Printer Setup", "Choose the preferred printer for this Windows device", DashboardIcons.Printer);
         var name = Label(draft.Printer, 15, true);
         body.Children.Add(name);
@@ -285,7 +300,9 @@ public sealed partial class SettingsView
         button.HorizontalAlignment = HorizontalAlignment.Left;
         button.Margin = new Thickness(0, 11, 0, 0);
         body.Children.Add(button);
-        return Card(body, 16);
+        page.Children.Add(Card(body, 16));
+        page.Children.Add(ConfigPage(7));
+        return page;
     }
 
     private Border BackupPage()
