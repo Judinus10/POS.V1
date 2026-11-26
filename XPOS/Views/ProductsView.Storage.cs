@@ -44,7 +44,7 @@ public partial class ProductsView
             AcceptCatalog(saved);
             catalogAvailable = true;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
             catalogAvailable = false;
             Ui.Notice($"The product catalog could not be loaded. Restore the local POS data before saving. {error.Message}");
@@ -80,27 +80,7 @@ public partial class ProductsView
         {
             var next = products.ToArray();
             var names = extraCategories.Concat(addedCategories ?? []).GroupBy(CategoryKey).Select(group => group.First()).ToArray();
-            var saved = LocalPosStore.Update(document =>
-            {
-                var current = document.Get("products", () => new ProductCatalog(entries.ToArray(), extraCategories.ToArray()));
-                if (current.Revision != catalogRevision)
-                    throw new InvalidOperationException("The catalog changed. Close this dialog and reopen Products before saving again.");
-                foreach (var group in next.Where(item => item.Barcode.Length > 0).GroupBy(item => item.Barcode.Trim(), StringComparer.OrdinalIgnoreCase))
-                    if (group.Count() > 1) throw new InvalidOperationException("A barcode is already assigned to another product.");
-                foreach (var item in next)
-                {
-                    var previous = current.Products.FirstOrDefault(p => p.Id == item.Id);
-                    if ((previous == null || previous.Barcode != item.Barcode) && ProductBarcodes.Validate(item.Barcode) is string error)
-                        throw new InvalidOperationException(error);
-                }
-                var existingIds = current.Products.Select(item => item.Id).ToHashSet();
-                var opening = next.Where(item => !existingIds.Contains(item.Id) && item.TrackInventory && item.Stock > 0)
-                    .Select(item => InventoryCatalog.Movement(item with { Stock = 0 }, "Stock In", item.Stock,
-                        "Opening stock", "", InventoryCatalog.CurrentOperator, Guid.NewGuid())).ToArray();
-                var updated = current with { Products = next, Categories = names, Revision = checked(current.Revision + 1), Movements = [.. current.Movements, .. opening] };
-                document.Set("products", updated);
-                return updated;
-            });
+            var saved = InventoryCatalog.SaveProducts(next, names, catalogRevision);
             AcceptCatalog(saved);
             RefreshCategories();
             Refresh();

@@ -134,7 +134,7 @@ public partial class CheckoutView : UserControl
         try
         {
             RefreshInventoryContext();
-            var registered = InventoryItems().FirstOrDefault(product => product.Barcode == barcode);
+            var registered = InventoryItems().FirstOrDefault(product => string.Equals(product.Barcode, barcode, StringComparison.OrdinalIgnoreCase) || string.Equals(product.CheckoutBarcode, barcode, StringComparison.OrdinalIgnoreCase));
             if (registered is { Active: false })
             {
                 Ui.Notice("This product is unavailable.");

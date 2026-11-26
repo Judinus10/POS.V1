@@ -18,17 +18,7 @@ internal static class ProductBarcodes
     }
 
     // Preserve legacy Code 128 identifiers. Thirteen digits are explicitly EAN-13.
-    public static string? Validate(string code)
-    {
-        if (code.Length == 0) return null;
-        if (code.Length > 48 || code.Any(c => c < 32 || c > 126)) return "Use 1–48 printable ASCII characters for Code 128.";
-        if (IsEan(code))
-        {
-            var sum = Enumerable.Range(0, 12).Sum(i => (code[i] - '0') * (i % 2 == 0 ? 1 : 3));
-            if ((10 - sum % 10) % 10 != code[12] - '0') return "Invalid EAN-13 check digit. Check the manufacturer barcode.";
-        }
-        return null;
-    }
+    public static string? Validate(string code) => Xpos.Application.Inventory.InventoryRules.BarcodeError(code);
     public static bool IsEan(string code) => code.Length == 13 && code.All(c => c is >= '0' and <= '9');
     public static BitMatrix Encode(string code)
     {

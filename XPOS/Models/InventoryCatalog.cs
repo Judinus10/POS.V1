@@ -1,3 +1,4 @@
+using Xpos.Application.Inventory;
 using Xpos.Application.Settings;
 using Xpos.Application.Security;
 using System.IO;
@@ -13,6 +14,50 @@ internal static class InventoryCatalog
 
     internal static ProductCatalog Read() => LocalPosStore.Read("products", () => new ProductCatalog([], []));
 
+    internal static ProductCatalog SaveProducts(ProductRecord[] next, string[] categories, long expectedRevision) => LocalPosStore.Update(document =>
+    {
+        OperationAccess.Require(Permission.Products);
+        var current = document.Get("products", () => new ProductCatalog([], []));
+        if (current.Revision != expectedRevision) throw new InvalidOperationException("Catalog changed. Reopen Products before saving.");
+        InventoryRules.ValidateChanges(current, next, categories);
+        var existing = current.Products.Select(p=>p.Id).ToHashSet();
+        var opening = next.Where(p=>!existing.Contains(p.Id) && p.Stock>0)
+            .Select(p=>Movement(p with { Stock=0 }, "Stock In",p.Stock,"Opening stock","",CurrentOperator,Guid.NewGuid())).ToArray();
+        var updated=current with { Products=next, Categories=categories, Revision=checked(current.Revision+1), Movements=[..current.Movements,..opening] };
+        document.Set("products",updated);
+        return updated;
+    });
+
+    internal static ProductCatalog ChangeCategory(string? previous, string? replacement, long expectedRevision) => LocalPosStore.Update(document =>
+    {
+        OperationAccess.Require(Permission.Products);
+        var catalog=document.Get("products",()=>new ProductCatalog([],[]));
+        if(catalog.Revision!=expectedRevision) throw new InvalidOperationException("Catalog changed. Reopen Products.");
+        var names=catalog.Categories.ToList();
+        var settings=document.Contains(SettingsService.Section)?SettingsService.From(document).Categories():[];
+        var all=names.Concat(catalog.Products.Select(p=>p.Category)).Concat(settings).ToArray();
+        if(previous!=null)
+        {
+            var key=InventoryRules.Key(previous);
+            if(settings.Any(c=>InventoryRules.Key(c)==key)) throw new InvalidOperationException("Remove the configured category suggestion in Settings first.");
+            if(!all.Any(c=>InventoryRules.Key(c)==key)) throw new InvalidOperationException("Category no longer exists.");
+            if(catalog.Products.Any(p=>InventoryRules.Key(p.Category)==key)) throw new InvalidOperationException("Move all products to another category first, including inactive products.");
+            var offers=document.Get("promotions",()=>new PromotionCatalog([], "UTC"));
+            if(offers.Offers.Any(o=>o.Rules?.Categories.Any(c=>InventoryRules.Key(c)==key)==true)) throw new InvalidOperationException("This category is referenced by an offer.");
+            names.RemoveAll(c=>InventoryRules.Key(c)==key);
+        }
+        if(replacement!=null)
+        {
+            replacement=InventoryRules.Clean(replacement);
+            if(replacement.Length==0 || replacement.Length>100 || InventoryRules.Key(replacement)=="ALL CATEGORIES" || all.Any(c=>InventoryRules.Key(c)==InventoryRules.Key(replacement) && (previous==null || InventoryRules.Key(c)!=InventoryRules.Key(previous)))) throw new InvalidOperationException("Enter a unique category name (1–100 characters).");
+            names.Add(replacement);
+        }
+        var updated=catalog with { Categories=names.ToArray(),Revision=checked(catalog.Revision+1) };
+        document.Set("products",updated); return updated;
+    });
+
+    internal static ProductRecord[] LowStock() => Read().Products.Where(p=>p.Active && p.TrackInventory && p.Stock<=p.MinimumStock).OrderBy(p=>p.Stock).ThenBy(p=>p.Name).ToArray();
+
     internal static StockMovement Movement(ProductRecord product, string operation, decimal next, string reason,
         string reference, string actor, Guid operationId) => new(Guid.NewGuid(), product.Id, DateTimeOffset.Now,
             operation, checked(next - product.Stock), product.Stock, next, reason, reference, actor, operationId);
@@ -22,6 +67,7 @@ internal static class InventoryCatalog
     {
         OperationAccess.Require(Permission.Products);
         OperationAccess.RequireActor(actor);
+        if (operationId == Guid.Empty) throw new InvalidOperationException("Missing stock operation identifier.");
         var catalog = document.Get("products", () => new ProductCatalog([], []));
         var repeated = catalog.Movements.FirstOrDefault(item => item.OperationId == operationId);
         if (repeated != null)
@@ -48,6 +94,7 @@ internal static class InventoryCatalog
             _ => throw new InvalidOperationException("Choose a stock operation.")
         };
         if (next < 0) throw new InvalidOperationException("Stock Out cannot exceed the available stock.");
+        if (!InventoryRules.ValidStock(next, product.Unit)) throw new InvalidOperationException("Resulting stock exceeds the allowed quantity or precision.");
         if (next == product.Stock) throw new InvalidOperationException("This adjustment would not change stock.");
         var movement = Movement(product, operation, next, reason, reference, actor, operationId);
         var updated = catalog with

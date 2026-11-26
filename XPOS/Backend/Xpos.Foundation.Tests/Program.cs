@@ -94,6 +94,41 @@ try
     reopenedAuth.SignOut(); Denied(()=>settings.Save(prefs));
     Check(File.ReadAllText(legacySettings)==originalSettings,"Legacy settings modified");
     Console.WriteLine("Phase 3 settings checks passed.");
+    // Phase 4: use a separate store so earlier foundation tests retain their assumptions.
+    var inventoryFolder=Path.Combine(folder,"inventory"); Directory.CreateDirectory(inventoryFolder);
+    var legacyProduct=new ProductRecord("Rice","4006381333931","RICE","Grocery","Kg",123.45m,150.25m,2.125m,true) { CheckoutBarcode=null };
+    var legacyInventory=new PosDocument(); legacyInventory.Set("products",new ProductCatalog([legacyProduct],["Grocery"]) { Revision=7 });
+    File.WriteAllText(Path.Combine(inventoryFolder,"pos-data.json"),JsonSerializer.Serialize(legacyInventory));
+    var inventoryStore=new SqlitePosStore(inventoryFolder);
+    Check(inventoryStore.Read(d=>d.Get("products",()=>new ProductCatalog([],[]))).Products.Single()==legacyProduct,"Inventory migration changed product data");
+    using(var connection=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+inventoryStore.DatabasePath))
+    {
+        connection.Open(); using var cmd=connection.CreateCommand(); cmd.CommandText="SELECT count(*) FROM pos_sections WHERE Name='products'"; Check(Convert.ToInt64(cmd.ExecuteScalar())==0,"Legacy product JSON remained authoritative");
+        cmd.CommandText="SELECT count(*) FROM products"; Check(Convert.ToInt64(cmd.ExecuteScalar())==1,"Relational product missing");
+    }
+    Check(reopenedAuth.SignIn("owner","Recovered-owner-password-123"),"Owner inventory login failed");
+    LocalPosStore.Configure(inventoryStore,()=>reopenedAuth.Current!.Username);
+    var catalog=InventoryCatalog.Read();
+    var duplicate=legacyProduct with { Id=Guid.NewGuid(), Barcode="OTHER", Stock=0 };
+    Denied(()=>InventoryCatalog.SaveProducts([legacyProduct,duplicate],catalog.Categories,catalog.Revision));
+    Denied(()=>InventoryCatalog.SaveProducts([legacyProduct with { Stock=5 }],catalog.Categories,catalog.Revision));
+    Denied(()=>InventoryCatalog.SaveProducts([legacyProduct with { Barcode="4006381333932" }],catalog.Categories,catalog.Revision));
+    var op=Guid.NewGuid(); var adjusted=InventoryCatalog.Adjust(legacyProduct.Id,"Stock In",1.125m,"Received","REF","owner",2.125m,op);
+    Check(adjusted.Products.Single().Stock==3.25m && adjusted.Movements.Length==1,"Stock adjustment failed");
+    Check(InventoryCatalog.Adjust(legacyProduct.Id,"Stock In",1.125m,"Received","REF","owner",2.125m,op).Movements.Length==1,"Duplicate stock adjustment");
+    Denied(()=>InventoryCatalog.ChangeCategory("Grocery",null,adjusted.Revision));
+    var withCategory=InventoryCatalog.ChangeCategory(null,"Unused",adjusted.Revision);
+    var renamed=InventoryCatalog.ChangeCategory("Unused","Renamed",withCategory.Revision);
+    var removed=InventoryCatalog.ChangeCategory("Renamed",null,renamed.Revision);
+    Check(!removed.Categories.Contains("Renamed"),"Category removal failed");
+    var beforeInventory=inventoryStore.Revision;
+    Denied(()=>inventoryStore.Update<bool>(d=>{ var c=d.Get("products",()=>new ProductCatalog([],[])); d.Set("products",c with { Movements=[] }); d.Set("rollback-marker",true); return true; }));
+    Check(inventoryStore.Revision==beforeInventory && !inventoryStore.Read(d=>d.Contains("rollback-marker")),"Inventory rollback failed");
+    var finalCatalog=new SqlitePosStore(inventoryFolder).Read(d=>d.Get("products",()=>new ProductCatalog([],[])));
+    Check(finalCatalog.Products.Single().Stock==3.25m && finalCatalog.Movements.Length==1,"Inventory data failed to persist");
+    reopenedAuth.SignOut(); Denied(()=>InventoryCatalog.ChangeCategory(null,"Unauthorized",finalCatalog.Revision));
+    Console.WriteLine("Phase 4 relational inventory checks passed.");
+
 }
 finally
 {

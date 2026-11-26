@@ -38,6 +38,18 @@ public sealed class SqlitePosStore : IPosStore
                 state.Imported = true;
                 db.SaveChanges();
             }
+            // Upgrade legacy JSON only once, in the same transaction as the relational insert.
+            var oldCatalog = db.Sections.SingleOrDefault(s => s.Name == "products");
+            if (oldCatalog != null)
+            {
+                var tables = new InventoryTablesStore(db);
+                if (tables.Read() != null) throw new IOException("Both legacy and relational inventory exist. Restore a consistent backup.");
+                var catalog = JsonSerializer.Deserialize<ProductCatalog>(oldCatalog.Payload) ?? throw new JsonException("Missing legacy catalog.");
+                tables.Save(catalog, null);
+                db.Sections.Remove(oldCatalog);
+                state.Revision = checked(state.Revision + 1);
+                db.SaveChanges();
+            }
             tx.Commit();
             return true;
         });
@@ -50,7 +62,13 @@ public sealed class SqlitePosStore : IPosStore
     public T Read<T>(Func<PosDocument, T> read) => Execute(() =>
     {
         using var db = Open();
-        return read(Load(db.Sections.AsNoTracking().ToArray()));
+        using var tx = db.Database.BeginTransaction(IsolationLevel.Serializable);
+        var doc = Load(db.Sections.AsNoTracking().ToArray());
+        var catalog = new InventoryTablesStore(db).Read();
+        if (catalog != null) doc.Sections.Add("products", JsonSerializer.SerializeToElement(catalog));
+        var result = read(doc);
+        tx.Commit();
+        return result;
     });
     public T Update<T>(Func<PosDocument, T> change) => Execute(() =>
     {
@@ -60,11 +78,22 @@ public sealed class SqlitePosStore : IPosStore
         using var tx = db.Database.BeginTransaction(IsolationLevel.Serializable);
         var rows = db.Sections.ToDictionary(x => x.Name, StringComparer.Ordinal);
         var doc = Load(rows.Values);
+        var tables = new InventoryTablesStore(db);
+        var catalog = tables.Read();
+        if (catalog != null) doc.Sections.Add("products", JsonSerializer.SerializeToElement(catalog));
         var result = change(doc);
         if (doc.IsDirty)
         {
+            if (doc.Contains("products"))
+            {
+                var next = doc.Get("products", () => new ProductCatalog([], []));
+                // Avoid touching inventory rows for unrelated updates.
+                if (catalog == null || doc.Sections["products"].GetRawText() != JsonSerializer.Serialize(catalog)) tables.Save(next, catalog);
+            }
+            else if (catalog != null) throw new InvalidOperationException("Inventory cannot be removed.");
             foreach (var section in doc.Sections)
             {
+                if (section.Key == "products") continue;
                 var payload = section.Value.GetRawText();
                 if (rows.TryGetValue(section.Key, out var row)) row.Payload = payload;
                 else db.Sections.Add(new PosSection { Name = section.Key, Payload = payload });

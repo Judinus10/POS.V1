@@ -33,7 +33,7 @@ public partial class ProductsView
             var missing = selected.Where(p => p.Barcode.Length == 0).ToArray();
             if (MessageBox.Show(Window.GetWindow(this), $"Generate and save internal barcodes for {missing.Length} selected products without barcodes?",
                 "Missing Barcodes", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
-            var used = entries.Select(p => p.Barcode).ToList();
+            var used = entries.SelectMany(p => new[] { p.Barcode, p.CheckoutBarcode ?? "" }).ToList();
             var replacements = missing.ToDictionary(p => p.Id, p => { var code = ProductBarcodes.Generate(used); used.Add(code); return p with { Barcode = code }; });
             if (!CommitCatalog(entries.Select(p => replacements.GetValueOrDefault(p.Id) ?? p))) return false;
             for (var i = 0; i < selected.Length; i++) selected[i] = entries.Single(p => p.Id == selected[i].Id);

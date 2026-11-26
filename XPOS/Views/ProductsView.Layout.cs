@@ -28,6 +28,7 @@ public partial class ProductsView
         root.Children.Add(heading);
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        actions.Children.Add(ActionButton("Categories", ManageCategories, DashboardIcons.Tag));
         actions.Children.Add(ActionButton("Import (CSV)", Import, UploadIcon));
         actions.Children.Add(ActionButton("Export", Export, DownloadIcon));
         actions.Children.Add(ActionButton("Add Product", () => Edit(null), AddIcon, true));

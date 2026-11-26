@@ -80,7 +80,7 @@ public partial class ProductsView
         {
             if (barcode.Text.Length > 0 && MessageBox.Show(Window.GetWindow(barcode), "Replace the current barcode? Changes are saved only with Save Product.",
                 "Generate Barcode", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-            try { barcode.Text = ProductBarcodes.Generate(InventoryCatalog.Read().Products.Select(p => p.Barcode)); }
+            try { barcode.Text = ProductBarcodes.Generate(InventoryCatalog.Read().Products.SelectMany(p => new[] { p.Barcode, p.CheckoutBarcode ?? "" })); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
             { errors["barcode"].Text = error.Message; errors["barcode"].Visibility = Visibility.Visible; }
         });

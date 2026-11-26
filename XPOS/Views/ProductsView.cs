@@ -29,7 +29,7 @@ public partial class ProductsView : UserControl
     private readonly TextBox search = new();
     private readonly ComboBox categories = new();
     private readonly ComboBox status = new();
-    private readonly ComboBox stockFilter = new() { ItemsSource = new[] { "All Stock", "In Stock", "Low Stock", "Out of Stock" }, SelectedIndex = 0 };
+    private readonly ComboBox stockFilter = new() { ItemsSource = new[] { "All Stock", "In Stock", "Low Stock", "Out of Stock", "Reorder Needed" }, SelectedIndex = 0 };
     private readonly ComboBox pageSize = new() { ItemsSource = new[] { 8, 16, 24 }, SelectedIndex = 0 };
     private readonly StackPanel rows = new();
     private readonly StackPanel paging = new() { Orientation = Orientation.Horizontal };
@@ -74,7 +74,9 @@ public partial class ProductsView : UserControl
     }
 
     private bool MatchesStockFilter(ProductRecord item) => stockFilter.SelectedIndex <= 0 ||
-        InventoryCatalog.StockState(item) == stockFilter.SelectedItem as string;
+        (stockFilter.SelectedItem as string == "Reorder Needed"
+            ? item.Active && item.TrackInventory && item.Stock <= item.MinimumStock
+            : InventoryCatalog.StockState(item) == stockFilter.SelectedItem as string);
 
     private void Refresh()
     {
@@ -83,6 +85,7 @@ public partial class ProductsView : UserControl
         counts[1].Text = entries.Count(item => item.Active).ToString("N0");
         counts[2].Text = entries.Count(item => !item.Active).ToString("N0");
         counts[3].Text = CategoryNames().Count.ToString("N0");
+        stockFilter.ToolTip = $"{entries.Count(p => p.Active && p.TrackInventory && p.Stock <= p.MinimumStock)} active products need restocking.";
 
         var query = search.Text.Trim();
         var visible = entries.Where(item =>

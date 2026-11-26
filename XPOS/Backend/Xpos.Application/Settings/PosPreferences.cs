@@ -51,7 +51,7 @@ public static class PreferenceRules
         if (p.Values.Count > 300 || p.Values.Any(x => x.Value == null || x.Value.Length > 10000)) throw new InvalidOperationException("Settings exceed allowed size.");
         foreach (var key in ActiveKeys.Where(k => k.StartsWith("pay_") || k.StartsWith("scan_") || k.StartsWith("confirm_") || k is "focus_search" or "checkout_images" or "hold_bill" or "whole_bill_discount" or "returns_enabled" or "stock_tracking" or "deduct_stock" or "restore_stock" or "scanner_beep" || k.StartsWith("receipt_") && k is not ("receipt_paper" or "receipt_font" or "receipt_copies" or "receipt_header" or "receipt_footer" or "receipt_policy" or "receipt_thanks")))
             if (p.Values.TryGetValue(key, out var text) && !bool.TryParse(text, out _)) throw new InvalidOperationException("Invalid toggle: " + key);
-        Range("discount_max",0,100,20); Range("low_stock",0,1000000,5); Range("return_days",0,3650,7,true); Range("receipt_font",8,24,12,true); Range("receipt_copies",1,5,1,true);
+        Range("discount_max",0,100,20); Range("low_stock",0,1000000,5,true); Range("return_days",0,3650,7,true); Range("receipt_font",8,24,12,true); Range("receipt_copies",1,5,1,true);
         Choice("timezone","Asia/Colombo","UTC"); Choice("date_format","dd/MM/yyyy","yyyy-MM-dd","MM/dd/yyyy"); Choice("time_format","24-hour","12-hour"); Choice("receipt_paper","80 mm","58 mm"); Choice("discount_default","Percentage","Fixed amount"); Choice("unit","Piece","Pack","Box","Bottle","Kilogram","Gram","Litre","Millilitre"); Choice("default_payment","Cash","Card","Other");
         _ = p.Zone(); _ = p.DefaultPayment();
         if (p.Logo == null || p.Logo.Length > 2800000) throw new InvalidOperationException("Logo exceeds 2 MB.");

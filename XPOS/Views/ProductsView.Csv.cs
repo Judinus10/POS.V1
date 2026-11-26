@@ -18,6 +18,7 @@ public partial class ProductsView
         if (dialog.ShowDialog() != true) return;
         try
         {
+            if (new FileInfo(dialog.FileName).Length > 20 * 1024 * 1024) throw new InvalidDataException("CSV must be smaller than 20 MB.");
             using var parser = new TextFieldParser(dialog.FileName);
             parser.SetDelimiters(",");
             parser.HasFieldsEnclosedInQuotes = true;
@@ -27,12 +28,13 @@ public partial class ProductsView
                 return;
             }
             var imported = new List<ProductRecord>();
-            var barcodes = entries.Where(item => item.Barcode.Length > 0).Select(item => item.Barcode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var barcodes = entries.SelectMany(item => new[] { item.Barcode, item.CheckoutBarcode ?? "" }).Where(code => code.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var skus = entries.Where(item => item.Sku.Length > 0).Select(item => item.Sku).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var record = 1;
             while (!parser.EndOfData)
             {
                 record++;
+                if (record > 10001) throw new InvalidDataException("Import at most 10,000 products per file.");
                 var cell = parser.ReadFields() ?? [];
                 if (cell.Length != Columns.Length)
                     throw new InvalidDataException($"CSV record {record} must contain {Columns.Length} columns.");
@@ -44,9 +46,10 @@ public partial class ProductsView
                     throw new InvalidDataException($"CSV record {record} contains missing fields, invalid amounts, stock, or status.");
                 if ((cell[1].Length > 0 && !barcodes.Add(cell[1])) || (cell[2].Length > 0 && !skus.Add(cell[2])))
                     throw new InvalidDataException($"CSV record {record} has a duplicate barcode or SKU.");
+                if (ProductBarcodes.Validate(cell[1]) is string barcodeError) throw new InvalidDataException($"CSV record {record}: {barcodeError}");
                 var category = CanonicalCategory(cell[3], imported.Select(item => item.Category));
                 if (stock < 0 || stock > 0 && !QuantityRules.Valid(stock, CanonicalUnit(cell[4]))) throw new InvalidDataException($"CSV record {record} has an invalid quantity for its unit.");
-                imported.Add(new ProductRecord(Clean(cell[0]), cell[1], cell[2], category, CanonicalUnit(cell[4]), cost, price, stock, active));
+                imported.Add(new ProductRecord(Clean(cell[0]), cell[1], cell[2], category, CanonicalUnit(cell[4]), cost, price, stock, active) { CheckoutBarcode = null });
             }
             if (imported.Count > 0 && CommitCatalog(entries.Concat(imported))) ResetPage();
         }
