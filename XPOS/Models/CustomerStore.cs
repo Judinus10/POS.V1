@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using Xpos.Application.Security;
 using System.IO;
 using System.Text.Json;
@@ -102,6 +103,17 @@ public sealed partial class CustomerStore
                 if (repeated.Fingerprint != fingerprint) throw new InvalidOperationException("This sale was already saved with different contents. Start a new bill.");
                 return (Receipt: repeated.Receipt, Data: current);
             }
+            var settings = SettingsService.From(document);
+            if (document.Contains(SettingsService.Section))
+            {
+                if (paymentMethod != null && !settings.PaymentAllowed(paymentMethod)) throw new InvalidOperationException("This payment method is disabled.");
+                if (pricing != null)
+                {
+                    if (!settings.Enabled("whole_bill_discount", true) && pricing.RequestedBillDiscount > 0) throw new InvalidOperationException("Bill discounts are disabled.");
+                    var max = settings.Number("discount_max", 20) / 100m;
+                    if (pricing.Inputs.Any(x => x.ManualDiscount > x.OriginalPrice * x.Quantity * max) || pricing.RequestedBillDiscount > pricing.Lines.Sum(x => x.OriginalUnitPrice * x.Quantity) * max) throw new InvalidOperationException("Manual discount exceeds the configured limit.");
+                }
+            }
             var receipt = current.NextReceipt;
             var purchases = current.Purchases;
             var loyalty = current.LoyaltyHistory;
@@ -137,7 +149,7 @@ public sealed partial class CustomerStore
                     Products=pricing.Lines.Select(l=>new SaleProductSnapshot(l.Key,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Barcode??l.Barcode,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Sku??"")).ToArray(),
                     Payments=[new SalePaymentSnapshot(paymentMethod??"Other",total)],CashReceived=cashReceived,ChangeGiven=cashReceived.HasValue?cashReceived-total:null}:r).ToArray());
             }
-            InventoryCatalog.ApplySale(document, lines, $"RCP-{receipt:D6}", InventoryCatalog.CurrentOperator, operation, applyInventory);
+            InventoryCatalog.ApplySale(document, lines, $"RCP-{receipt:D6}", InventoryCatalog.CurrentOperator, operation, document.Contains(SettingsService.Section) ? settings.DeductStock() : applyInventory);
             var updated = current with { Purchases = purchases, LoyaltyHistory = loyalty, NextReceipt = checked(receipt + 1),
                 CompletedSales = [.. current.CompletedSales, new CompletedSaleOperation(operation, receipt, fingerprint)] };
             document.Set("customers", updated);

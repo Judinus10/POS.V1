@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using Xpos.UI.Models;
 using System.Globalization;
 using System.IO;
@@ -16,7 +17,8 @@ public partial class ProductsView
     private void Edit(ProductRecord? existing, bool duplicate = false)
     {
         var editing = existing != null && !duplicate;
-        var stagedCategories = CategoryNames().ToList();
+        var prefs=App.Settings.Read();
+        var stagedCategories = CategoryNames().Concat(prefs.Categories()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var form = new StackPanel();
         form.Children.Add(Text("Product Information", 20, true));
         var fieldPanels = new List<FrameworkElement>();
@@ -56,7 +58,7 @@ public partial class ProductsView
         var sku = new TextBox { Text = editing ? existing!.Sku : "" };
         var group = new ComboBox { ItemsSource = stagedCategories, SelectedItem = existing?.Category };
         var unitNames = GroceryUnits.Concat(entries.Select(item => item.Unit)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var unit = new ComboBox { ItemsSource = unitNames, SelectedItem = existing == null ? "Piece" : CanonicalUnit(existing.Unit) };
+        var unit = new ComboBox { ItemsSource = unitNames, SelectedItem = existing == null ? prefs.Unit() : CanonicalUnit(existing.Unit) };
         Field("name", "Product Name *", name);
         var barcodePanel = Field("barcode", "Barcode (optional)", barcode);
         var barcodePreview = new Image { Height = 34, Stretch = Stretch.Uniform,
@@ -130,7 +132,7 @@ public partial class ProductsView
         var price = new TextBox { Text = (existing?.Price ?? 0).ToString("0.00", CultureInfo.CurrentCulture) };
         var tracked = new CheckBox { Content = "Track inventory for this product", IsChecked = existing?.TrackInventory ?? true, Margin = new Thickness(0, 6, 0, 12) };
 
-        var minimum = new TextBox { Text = (existing?.MinimumStock ?? 5).ToString() };
+        var minimum = new TextBox { Text = (existing?.MinimumStock ?? prefs.Number("low_stock",5)).ToString() };
         var stock = new TextBox { Text = editing ? existing!.Stock.ToString() : "0", IsReadOnly = editing };
         Field("cost", "Cost Price (LKR)", cost);
         Field("price", "Selling Price (LKR)", price);

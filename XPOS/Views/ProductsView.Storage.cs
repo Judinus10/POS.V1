@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using Xpos.Application.Security;
 using Xpos.UI.Models;
 using System.IO;
@@ -18,7 +19,7 @@ public partial class ProductsView
 
     private static string Clean(string value) => Regex.Replace(value.Trim(), @"\s+", " ");
     private static string CategoryKey(string value) => Clean(value).ToUpperInvariant();
-    private IReadOnlyList<string> CategoryNames() => entries.Select(entry => entry.Category).Concat(extraCategories)
+    private IReadOnlyList<string> CategoryNames() => entries.Select(entry => entry.Category).Concat(extraCategories).Concat(App.Settings.Read().Categories())
         .Where(value => !string.IsNullOrWhiteSpace(value)).GroupBy(CategoryKey)
         .Select(group => group.First()).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
 

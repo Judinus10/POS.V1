@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using Xpos.UI.Models;
 using System.Windows;
 using System.Windows.Automation;
@@ -110,7 +111,7 @@ public partial class CheckoutView
         quickActions.Children.Add(customerButton);
         quickActions.Children.Add(CreateButton("Hold (F4)", Hold, PauseIcon));
         quickActions.Children.Add(CreateButton("Resume (F5)", ChooseHeldBill, PlayIcon));
-        quickActions.Children.Add(CreateButton("Clear (F6)", Clear, TrashIcon));
+        quickActions.Children.Add(CreateButton("Clear (F6)", ConfirmClear, TrashIcon));
         var heroIcon = Icon(DashboardIcons.Cart, 34, Green);
         heroIcon.Margin = new Thickness(0, 0, 18, 0);
         DockPanel.SetDock(heroIcon, Dock.Left);
@@ -310,8 +311,15 @@ public partial class CheckoutView
         });
     }
 
+    private void ApplyPaymentSettings()
+    {
+        var prefs=App.Settings.Read();
+        foreach(var entry in payButtons) entry.Value.Visibility=prefs.PaymentAllowed(entry.Key)?Visibility.Visible:Visibility.Collapsed;
+        SelectPayment(cart.Count>0 && prefs.PaymentAllowed(payment)?payment:prefs.DefaultPayment());
+    }
     private void SelectPayment(string method)
     {
+        if (!App.Settings.Read().PaymentAllowed(method)) { Ui.Notice("This payment method is disabled."); return; }
         payment = method;
         cashValue.IsEnabled = method == "Cash";
         foreach (var (name, choice) in payButtons)

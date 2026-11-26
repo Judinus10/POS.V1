@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using Xpos.Application.Security;
 using System.Globalization;
 using System.IO;
@@ -12,36 +13,12 @@ namespace Xpos.UI.Views;
 
 public sealed partial class SettingsView : UserControl
 {
-    private sealed record Preferences
-    {
-        public string Name { get; init; } = "XPOS Grocery";
-        public string Address { get; init; } = "No. 123, Station Road,\nJaffna, Sri Lanka";
-        public string Phone { get; init; } = "+94 77 123 4567";
-        public string Email { get; init; } = "info@xposgrocery.lk";
-        public string TaxNumber { get; init; } = "TIN-001234567";
-        public string Currency { get; init; } = "LKR – Sri Lankan Rupee (LKR)";
-        public string DiscountType { get; init; } = "Percentage (%)";
-        public string SearchBehavior { get; init; } = "Name or Barcode";
-        public string Vat { get; init; } = "0.00";
-        public bool Images { get; init; } = true;
-        public bool ItemDiscount { get; init; } = true;
-        public bool Stock { get; init; }
-        public bool Beep { get; init; }
-        public string Logo { get; init; } = "";
-        public bool DisplayLogo { get; init; } = true;
-        public string ReceiptFooter { get; init; } = "Thank you for shopping with us.";
-        public string Paper { get; init; } = "80 mm";
-        public string Printer { get; init; } = "System default";
-        public Dictionary<string, string> Values { get; init; } = new(StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static readonly string SettingsPath = Path.Combine(App.Backend.DirectoryPath, "settings.json");
-
     private readonly ContentControl content = new();
     private readonly StackPanel menu = new();
     private readonly TextBox search = new();
     private readonly TextBlock feedback = Label("", 13);
-    private Preferences draft = new();
+    private PosPreferences draft = new();
+    private Action? refreshReceiptPreview;
     private int section;
 
     private readonly Xpos.UI.Models.CustomerStore customerStore;
@@ -53,8 +30,7 @@ public sealed partial class SettingsView : UserControl
         this.customerStore = customerStore;
         try
         {
-            if (File.Exists(SettingsPath))
-                draft = Read(SettingsPath);
+            draft = App.Settings.Read();
         }
         catch (Exception error) when (IsFileError(error))
         {
@@ -85,12 +61,10 @@ public sealed partial class SettingsView : UserControl
             foreach (var item in group.Items)
             {
                 var value = draft.Values.GetValueOrDefault(item.Key, item.Default);
-                if (item.Kind == "toggle")
-                    fields.Children.Add(Toggle(item.Label, value == "true", enabled => draft.Values[item.Key] = enabled ? "true" : "false"));
-                else if (item.Kind == "choice")
-                    fields.Children.Add(Preference(item.Label, Choice(value, item.Options!, selected => draft.Values[item.Key] = selected), 1));
-                else
-                    fields.Children.Add(Field(item.Label, value, updated => draft.Values[item.Key] = updated, item.Kind == "multiline"));
+                void Set(string updated) { draft.Values[item.Key] = updated; refreshReceiptPreview?.Invoke(); }
+                FrameworkElement control = item.Kind == "toggle" ? Toggle(item.Label, value == "true", enabled => Set(enabled ? "true" : "false")) : item.Kind == "choice" ? Preference(item.Label, Choice(value, item.Options!, Set), 1) : Field(item.Label, value, Set, item.Kind == "multiline");
+                if (!PreferenceRules.ActiveKeys.Contains(item.Key)) { control.IsEnabled = false; control.ToolTip = "Not connected to the backend in Phase 3"; fields.Children.Add(Label("Not available yet · " + item.Label, 11, color: Paint("#626975"))); }
+                fields.Children.Add(control);
             }
             var card = Card(fields, 16);
             card.Margin = new Thickness(0, 12, 0, 0);
@@ -106,18 +80,7 @@ public sealed partial class SettingsView : UserControl
             return;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            var temporary = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                File.WriteAllText(temporary, JsonSerializer.Serialize(draft));
-                File.Move(temporary, SettingsPath, overwrite: true);
-            }
-            finally
-            {
-                if (File.Exists(temporary))
-                    File.Delete(temporary);
-            }
+            App.Settings.Save(draft);
             feedback.Text = "Settings saved.";
         }
         catch (Exception error) when (IsFileError(error))
@@ -128,14 +91,8 @@ public sealed partial class SettingsView : UserControl
 
     private bool ValidateDraft()
     {
-        if (string.IsNullOrWhiteSpace(draft.Name) ||
-            !decimal.TryParse(draft.Vat, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var vat) ||
-            vat is < 0 or > 100)
-        {
-            feedback.Text = "Enter a shop name and a VAT rate from 0 to 100.";
-            return false;
-        }
-        return true;
+        try { PreferenceRules.Validate(draft); return true; }
+        catch (Exception error) when (error is InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException) { feedback.Text=error.Message; return false; }
     }
 
     private void Reset()
@@ -146,7 +103,7 @@ public sealed partial class SettingsView : UserControl
             return;
         if (section == 0)
         {
-            draft = draft with { Name = "XPOS Grocery", Address = "No. 123, Station Road,\nJaffna, Sri Lanka", Phone = "+94 77 123 4567", Email = "info@xposgrocery.lk", TaxNumber = "TIN-001234567", Currency = "LKR – Sri Lankan Rupee (LKR)" };
+            draft = draft with { Name = App.Auth.Shop.BusinessName, Address = "", Phone = "", Email = "", TaxNumber = "", Logo = "", DisplayLogo = true, Currency = "LKR – Sri Lankan Rupee (LKR)" };
             foreach (var key in new[] { "owner", "website", "business_reg", "timezone", "date_format", "time_format" }) draft.Values.Remove(key);
             SeedSettings();
         }
@@ -223,7 +180,10 @@ public sealed partial class SettingsView : UserControl
             return;
         try
         {
-            draft = Read(dialog.FileName);
+            var imported = SettingsService.Normalize(Read(dialog.FileName));
+            PreferenceRules.Validate(imported);
+            draft = imported;
+            SeedSettings();
             DisplaySection();
             feedback.Text = "Settings loaded. Save Changes to apply them.";
         }
@@ -233,9 +193,9 @@ public sealed partial class SettingsView : UserControl
         }
     }
 
-    private static Preferences Read(string path) =>
-        JsonSerializer.Deserialize<Preferences>(File.ReadAllText(path)) ?? throw new JsonException("Empty settings file.");
+    private static PosPreferences Read(string path) =>
+        JsonSerializer.Deserialize<PosPreferences>(File.ReadAllText(path)) ?? throw new JsonException("Empty settings file.");
 
     private static bool IsFileError(Exception error) =>
-        error is IOException or UnauthorizedAccessException or JsonException or FormatException;
+        error is IOException or UnauthorizedAccessException or JsonException or FormatException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException;
 }

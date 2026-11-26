@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -25,22 +26,8 @@ public partial class CheckoutView
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         { inventoryItems = []; inventoryCatalogAvailable = false; }
         PopulateCategories();
-        var path = Path.Combine(App.Backend.DirectoryPath, "settings.json");
-        try
-        {
-            inventoryTracking = false;
-            if (File.Exists(path))
-            {
-                using var settings = JsonDocument.Parse(File.ReadAllText(path));
-                inventoryTracking = settings.RootElement.TryGetProperty("Stock", out var stock) &&
-                    stock.ValueKind == JsonValueKind.True;
-            }
-            inventorySettingsAvailable = true;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
-        {
-            inventorySettingsAvailable = false;
-        }
+        try { inventoryTracking = App.Settings.Read().TrackStock(); inventorySettingsAvailable = true; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { inventorySettingsAvailable = false; }
     }
 
     private IReadOnlyList<CheckoutInventoryItem> InventoryItems() => inventoryItems;

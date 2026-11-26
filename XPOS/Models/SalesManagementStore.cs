@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using Xpos.Application.Security;
 using System.Text.Json;
 using System.Security.Cryptography;
@@ -34,6 +35,13 @@ internal static class SalesManagementStore
             if(state.Receipts.Any(s=>s.OperationId==request.OperationId)||data.Payments.Any(p=>p.OperationId==request.OperationId))throw new InvalidOperationException("This operation identifier is already in use.");
             var sale=state.Receipts.SingleOrDefault(s=>s.OperationId==request.SaleId)??throw new InvalidOperationException("Original sale was not found.");
             if(data.Revision!=request.ExpectedRevision)throw new InvalidOperationException("Return history changed. Reopen this dialog and review remaining quantities.");
+            if (d.Contains(SettingsService.Section))
+            {
+                var settings=SettingsService.From(d);
+                if (!settings.Enabled("returns_enabled",true)) throw new InvalidOperationException("Returns are disabled in Settings.");
+                if (DateTimeOffset.UtcNow > sale.At.AddDays((double)settings.Number("return_days",7))) throw new InvalidOperationException("The configured return period has expired.");
+                if (!settings.Enabled("restore_stock",true) && request.Lines.Any(l=>l.Disposition==StockDisposition.Sellable)) throw new InvalidOperationException("Stock restoration is disabled; select Do Not Restock.");
+            }
             var lines=Quote(state,sale,request.Lines,access);
             ValidateRequest(request,sale);
             var returnedAmount=lines.Sum(l=>l.Amount);

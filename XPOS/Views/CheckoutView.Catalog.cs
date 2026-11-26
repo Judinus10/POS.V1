@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -131,6 +132,7 @@ public partial class CheckoutView
 
     private void RefreshProducts()
     {
+        var prefs=App.Settings.Read();
         products.Children.Clear();
         var query = search.Text.Trim();
         var matches = Catalog().Where(product =>
@@ -170,7 +172,7 @@ public partial class CheckoutView
             }
             else
                 photo.Child = Icon(DashboardIcons.Box, 27, Green);
-            content.Children.Add(photo);
+            if(prefs.Enabled("checkout_images",true)) content.Children.Add(photo);
 
             var name = product.Name;
             if (tile is not null && name.EndsWith(tile.Pack, StringComparison.Ordinal))

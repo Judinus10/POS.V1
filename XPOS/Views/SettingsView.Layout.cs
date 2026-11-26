@@ -1,3 +1,5 @@
+using Xpos.Application.Security;
+using Xpos.Application.Settings;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -99,6 +101,7 @@ public sealed partial class SettingsView
 
     private void DisplaySection()
     {
+        refreshReceiptPreview = null;
         menu.Children.Clear();
         string? lastGroup = null;
         for (var index = 0; index < Sections.Length; index++)
@@ -132,12 +135,12 @@ public sealed partial class SettingsView
             menu.Children.Add(button);
         }
 
-        settingsFooter.Visibility = Visibility.Visible;
+        settingsFooter.Visibility = section==5 ? Visibility.Collapsed : Visibility.Visible;
         if (settingsHeader != null) settingsHeader.Visibility = Visibility.Visible;
         content.Content = section switch
         {
             0 => ShopPage(), 5 => LoyaltyPage(), 6 => ReceiptPage(), 7 => PrinterPage(),
-            9 => BackupPage(), 10 => LicensePage(), 11 => SystemPage(),
+            8 => UsersPage(), 9 => BackupPage(), 10 => LicensePage(), 11 => SystemPage(),
             _ => ConfigPage(section)
         };
     }
@@ -270,13 +273,21 @@ public sealed partial class SettingsView
         var page = new StackPanel();
         page.Children.Add(ConfigPage(6));
         var preview = new StackPanel();
-        preview.Children.Add(Label("RECEIPT PREVIEW", 12, true, Green));
-        preview.Children.Add(Label(draft.Name, 17, true));
-        preview.Children.Add(Label(draft.Address.Replace("\n", ", "), 13));
-        preview.Children.Add(Label("Rice 5 kg                 1 × LKR 1,850.00", 13));
-        preview.Children.Add(Label("Milk 1 L                    2 × LKR   520.00", 13));
-        preview.Children.Add(Label("TOTAL                              LKR 2,370.00", 15, true));
-        preview.Children.Add(Label(draft.ReceiptFooter, 13));
+        refreshReceiptPreview = () => {
+            preview.Children.Clear(); preview.Children.Add(Label("RECEIPT PREVIEW · SAMPLE", 12, true, Green));
+            if(draft.Enabled("receipt_logo",true)&&draft.DisplayLogo&&!string.IsNullOrEmpty(draft.Logo)) { try { preview.Children.Add(new Image { Source=Decode(draft.Logo), MaxHeight=65, MaxWidth=160 }); } catch(Exception error) when (IsFileError(error)||error is NotSupportedException or ArgumentException) { preview.Children.Add(Label("Logo unavailable",12)); } }
+            foreach(var line in ReceiptPreferences.Header(draft)) preview.Children.Add(new TextBlock { Text=line, TextWrapping=TextWrapping.Wrap, FontSize=(double)Math.Clamp(draft.Number("receipt_font",12),8,24) });
+            preview.Children.Add(Label("Rice 5 kg                 1 × LKR 1,850.00", 13));
+            preview.Children.Add(Label("Milk 1 L                    2 × LKR   520.00", 13));
+            if(draft.Enabled("receipt_cashier",true)) preview.Children.Add(Label("Cashier: Sample operator",13));
+            if(draft.Enabled("receipt_customer",true)) preview.Children.Add(Label("Customer: Sample customer",13));
+            if(draft.Enabled("receipt_item_discount",true)) preview.Children.Add(Label("Item discounts: LKR 0.00",13));
+            if(draft.Enabled("receipt_bill_discount",true)) preview.Children.Add(Label("Bill discount: LKR 0.00",13));
+            preview.Children.Add(Label("TOTAL                              LKR 2,370.00", 15, true));
+            if(draft.Enabled("receipt_payment",true)) preview.Children.Add(Label("Payment: Cash",13));
+            if(draft.Enabled("receipt_change",true)) preview.Children.Add(Label("Cash: LKR 2,500.00 · Change: LKR 130.00",13));
+            foreach(var line in ReceiptPreferences.Footer(draft)) preview.Children.Add(new TextBlock { Text=line, TextWrapping=TextWrapping.Wrap });
+        }; refreshReceiptPreview();
         var receipt = Card(preview, 18);
         receipt.Margin = new Thickness(0, 12, 0, 0);
         page.Children.Add(receipt);
@@ -305,6 +316,13 @@ public sealed partial class SettingsView
         return page;
     }
 
+    private FrameworkElement UsersPage()
+    {
+        var page=new StackPanel(); var body=SectionBody("Users & Permissions", "Role-based local access", Key);
+        if(AccessPolicy.Allows(App.Auth.Current,Permission.ManageUsers)) body.Children.Add(Button("Manage Users", () => AccountDialogs.Manage(Window.GetWindow(this),App.Auth),Key,true));
+        body.Children.Add(Label("Roles and approval requirements are enforced by the Phase 2 access policy.",13));
+        page.Children.Add(Card(body,16)); page.Children.Add(ConfigPage(8)); return page;
+    }
     private Border BackupPage()
     {
         var body = SectionBody("Backup & Restore", "Export or restore shop settings from a JSON file", DashboardIcons.Coins);

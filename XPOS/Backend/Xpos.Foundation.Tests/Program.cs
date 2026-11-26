@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using Xpos.Application.Security;
 using Xpos.Infrastructure.Security;
 using System.Text.Json;
@@ -74,6 +75,25 @@ try
         using var reader=cmd.ExecuteReader(); while(reader.Read()) Check(reader.GetString(0).StartsWith("600000:") && !reader.GetString(0).Contains("password"), "Expected salted password hash");
     }
     Console.WriteLine("Phase 2 authentication checks passed.");
+    var settings=new SettingsService(store);
+    var legacySettings=Path.Combine(folder,"settings.json");
+    var originalSettings=JsonSerializer.Serialize(new PosPreferences { Name="Legacy Shop", Stock=true });
+    File.WriteAllText(legacySettings,originalSettings);
+    settings.Initialize("Setup Shop");
+    Check(settings.Read().Name=="Legacy Shop" && settings.Read().TrackStock(),"Legacy settings not migrated");
+    settings.Initialize("Other Shop"); Check(settings.Read().Name=="Legacy Shop","Migration overwrote settings");
+    Check(reopenedAuth.SignIn("owner","Recovered-owner-password-123"),"Owner settings login failed");
+    OperationAccess.Configure(()=>reopenedAuth.Current);
+    var prefs=settings.Read(); prefs.Values["pay_cash"]="false"; prefs.Values["default_payment"]="Card"; prefs.Values["timezone"]="UTC";
+    settings.Save(prefs);
+    Check(!new SettingsService(reopened).Read().PaymentAllowed("Cash"),"Payment choice not persisted");
+    Check(settings.Read().DefaultPayment()=="Card" && settings.Read().DeductStock(),"Settings policy failed");
+    Check(store.Read(d=>d.Get("promotions",()=>new PromotionCatalog([],"missing")).TimeZoneId)=="UTC","Timezone not propagated");
+    var invalid=settings.Read(); invalid.Values["discount_max"]="101";
+    Denied(()=>settings.Save(invalid)); Check(settings.Read().Number("discount_max",20)==20,"Invalid setting persisted");
+    reopenedAuth.SignOut(); Denied(()=>settings.Save(prefs));
+    Check(File.ReadAllText(legacySettings)==originalSettings,"Legacy settings modified");
+    Console.WriteLine("Phase 3 settings checks passed.");
 }
 finally
 {

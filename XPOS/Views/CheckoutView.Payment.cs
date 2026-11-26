@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -76,7 +77,7 @@ public partial class CheckoutView
         complete.FontSize = 19;
         complete.FontWeight = FontWeights.Bold;
         Place(bar, complete, 3, new Thickness(0));
-        SelectPayment("Cash");
+        SelectPayment(App.Settings.Read().DefaultPayment());
         var viewport = new Viewbox
         {
             Child = bar, Stretch = Stretch.Uniform,

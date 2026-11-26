@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -83,6 +84,7 @@ public partial class CheckoutView : UserControl
         Loaded += (_, _) =>
         {
             RefreshInventoryContext();
+            ApplyPaymentSettings();
             RefreshProducts();
             Refresh();
             search.Focus();
@@ -109,8 +111,7 @@ public partial class CheckoutView : UserControl
         Refresh();
         selectedProductBarcode = product.Barcode;
         RefreshProductSelection();
-        search.Focus();
-        search.CaretIndex = search.Text.Length;
+        if (App.Settings.Read().Enabled("focus_search",true)) { search.Focus(); search.CaretIndex = search.Text.Length; }
         return true;
     }
 
@@ -143,16 +144,19 @@ public partial class CheckoutView : UserControl
                 BaseCatalog().FirstOrDefault(product => product.Barcode == barcode);
             if (item == null)
             {
+                if (App.Settings.Read().Enabled("scan_unknown_beep")) System.Media.SystemSounds.Exclamation.Play();
                 Ui.Notice("Product not found");
                 return;
             }
-            if (AddProduct(item))
-                search.Clear();
+            var prefs=App.Settings.Read();
+            if (!prefs.Enabled("scan_auto_add",true)) { RefreshProducts(); return; }
+            if (!prefs.Enabled("scan_increment",true) && cart.Any(l=>l.Product.Barcode==item.Barcode)) { Ui.Notice("Repeated barcode scans are disabled."); return; }
+            if (AddProduct(item)) { if(prefs.Enabled("scanner_beep",true)) System.Media.SystemSounds.Beep.Play(); search.Clear(); }
         }
         finally
         {
             processingScan = false;
-            FocusBarcodeInput();
+            if (App.Settings.Read().Enabled("focus_search",true)) FocusBarcodeInput();
         }
     }
 
@@ -160,6 +164,7 @@ public partial class CheckoutView : UserControl
     {
         var line = cart.FirstOrDefault(item => item.Id == id);
         if (line == null || count < 0) return;
+        if (count == 0 && App.Settings.Read().Enabled("confirm_remove") && MessageBox.Show(Window.GetWindow(this), "Remove this item?", "Remove item", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         if (count > 0 && !CanSetProductQuantity(line.Product, count)) return;
         sampleCart = false;
         if (count == 0) { cart.Remove(line); discounts.Remove(id); }
@@ -176,6 +181,7 @@ public partial class CheckoutView : UserControl
 
     private void Hold()
     {
+        if (!App.Settings.Read().Enabled("hold_bill",true)) { Ui.Notice("Hold Bill is disabled."); return; }
         if (cart.Count == 0)
             return;
         var id = Guid.NewGuid();
@@ -231,6 +237,11 @@ public partial class CheckoutView : UserControl
             ResumeBill(held[list.SelectedIndex].Id);
     }
 
+    private void ConfirmClear()
+    {
+        if (cart.Count>0 && App.Settings.Read().Enabled("confirm_clear",true) && MessageBox.Show(Window.GetWindow(this), "Clear the current bill?", "Clear Bill", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        Clear();
+    }
     private void Clear()
     {
         saleOperationId = Guid.NewGuid();
@@ -268,6 +279,7 @@ public partial class CheckoutView : UserControl
             if (previousPrice != PricingEngine.Signature(pricedBill)) { Ui.Notice("Offers or prices changed. Review the updated total and complete the sale again."); return; }
             foreach (var group in cart.GroupBy(line => line.Id))
                 if (!CanSetProductQuantity(group.First().Product, group.Sum(l => l.Quantity))) return;
+            if (!App.Settings.Read().PaymentAllowed(payment)) { Ui.Notice("This payment method is disabled."); ApplyPaymentSettings(); return; }
             if (payment == "Cash" && (!decimal.TryParse(cashValue.Text, out var amount) || amount < Total()))
             {
                 Ui.Notice("Enter enough cash to cover the total.");
@@ -297,6 +309,7 @@ public partial class CheckoutView : UserControl
             }
             Clear();
             cashValue.Clear();
+            ApplyPaymentSettings();
             RefreshInventoryContext();
             RefreshProducts();
             search.Focus();
@@ -326,6 +339,8 @@ public partial class CheckoutView : UserControl
     private void SetDiscount(bool item)
     {
         if (!AccessPolicy.Allows(App.Auth.Current, Permission.ManualDiscount)) { Ui.Notice("Sign in as a manager to apply manual discounts."); return; }
+        var prefs=App.Settings.Read();
+        if (!item && !prefs.Enabled("whole_bill_discount",true)) { Ui.Notice("Bill discounts are disabled."); return; }
         if (cart.Count == 0)
             return;
         if (item && selection is null)
@@ -338,8 +353,11 @@ public partial class CheckoutView : UserControl
         UpdatePromotions();
         var maximum = item ? pricedBill.Lines.Where(line => line.Key == id).Sum(line => line.OriginalUnitPrice * line.Quantity)
             : pricedBill.Lines.Sum(line => line.FinalLineTotal);
-        var value = AskNumber(item ? "Item Discount (LKR)" : "Bill Discount (LKR)",
-            item ? discounts.GetValueOrDefault(id) : billDiscount, 0, maximum, whole: false);
+        var percent = prefs.Get("discount_default","Percentage") == "Percentage";
+        var limit=prefs.Number("discount_max",20);
+        var prior=item ? discounts.GetValueOrDefault(id) : billDiscount;
+        var value=AskNumber((item ? "Item Discount" : "Bill Discount")+(percent?" (%)":" (LKR)"), percent && maximum>0 ? prior/maximum*100 : prior, 0, percent?limit:maximum*limit/100, whole:false);
+        if (percent && value.HasValue) value=decimal.Round(maximum*value.Value/100,2,MidpointRounding.ToZero);
         if (value is not decimal amount)
             return;
 
@@ -360,7 +378,7 @@ public partial class CheckoutView : UserControl
     {
         Action? action = e.Key switch
         {
-            Key.F3 => EditQuantity, Key.F4 => Hold, Key.F5 => ChooseHeldBill, Key.F6 => Clear,
+            Key.F3 => EditQuantity, Key.F4 => Hold, Key.F5 => ChooseHeldBill, Key.F6 => ConfirmClear,
             Key.F7 => () => SelectPayment("Cash"), Key.F8 => () => SelectPayment("Card"),
             Key.F9 => () => SelectPayment("Other"), Key.F10 => Complete, _ => null
         };

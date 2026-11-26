@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using Xpos.Application.Security;
 using System.IO;
 using System.Text.Json;
@@ -6,17 +7,10 @@ namespace Xpos.UI.Models;
 
 internal static class PromotionStore
 {
-    internal static PromotionCatalog Empty() => new([], StoreTimeZone().Id);
+    internal static PromotionCatalog Empty() => new([], TimeZoneInfo.Local.Id);
     internal static TimeZoneInfo StoreTimeZone()
     {
-        var settings = Path.Combine(LocalPosStore.DirectoryPath, "settings.json");
-        if (File.Exists(settings))
-        {
-            using var json = JsonDocument.Parse(File.ReadAllText(settings));
-            if (json.RootElement.TryGetProperty("TimeZoneId", out var id) && id.GetString() is string configured && configured.Length > 0)
-                return TimeZoneInfo.FindSystemTimeZoneById(configured);
-        }
-        return TimeZoneInfo.Local;
+        return LocalPosStore.ReadDocument(d => d.Contains(SettingsService.Section) ? SettingsService.From(d).Zone() : TimeZoneInfo.Local);
     }
     private static PromotionCatalog Validate(PromotionCatalog catalog)
     {
@@ -24,8 +18,8 @@ internal static class PromotionStore
             throw new InvalidOperationException("Stored offers contain invalid data. Restore valid local data before continuing.");
         _ = Zone(catalog); return catalog;
     }
-    private static PromotionCatalog From(PosDocument doc) => Validate(doc.Get("promotions", Empty));
-    internal static PromotionCatalog Read() => Validate(LocalPosStore.Read("promotions", Empty));
+    private static PromotionCatalog From(PosDocument doc) => Validate(doc.Get("promotions", () => new PromotionCatalog([], doc.Contains(SettingsService.Section) ? SettingsService.From(doc).Zone().Id : TimeZoneInfo.Local.Id)));
+    internal static PromotionCatalog Read() => LocalPosStore.ReadDocument(From);
     internal static TimeZoneInfo Zone(PromotionCatalog catalog) => TimeZoneInfo.FindSystemTimeZoneById(catalog.TimeZoneId);
     internal static DateTimeOffset ToInstant(DateTime date, TimeSpan time, TimeZoneInfo zone)
     {

@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using Xpos.Application.Security;
 using System.IO;
 using System.Text.Json;
@@ -72,8 +73,10 @@ internal static class InventoryCatalog
             if (!products.TryGetValue(line.Key, out var product) || !product.Active)
                 throw new InvalidOperationException("A product is no longer available. Review the cart.");
             if (!QuantityRules.Valid(quantity, product.Unit)) throw new InvalidOperationException("Invalid quantity for this product unit.");
-            if (!deductStock || !product.TrackInventory) continue;
-            if (quantity > product.Stock) throw new InvalidOperationException($"Only {product.Stock} units of {product.Name} are available.");
+            if (!product.TrackInventory) continue;
+            var checkStock = document.Contains(SettingsService.Section) ? SettingsService.From(document).TrackStock() : deductStock;
+            if ((checkStock || deductStock) && quantity > product.Stock) throw new InvalidOperationException($"Only {product.Stock} units of {product.Name} are available.");
+            if (!deductStock) continue;
             var next = checked(product.Stock - quantity);
             movements.Add(Movement(product, "Sale", next, "Checkout sale", receipt, actor, operationId));
             products[line.Key] = product with { Stock = next };

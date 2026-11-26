@@ -29,6 +29,7 @@ public partial class MainWindow : Window
         CurrentOperatorLabel.Text = identity.Username + " · " + identity.Role;
         AccountsButton.Visibility = Can(Permission.ManageUsers) ? Visibility.Visible : Visibility.Collapsed;
         var customers = App.Customers;
+        App.Settings.Initialize(App.Auth.Shop.BusinessName);
         var products = Can(Permission.Products) ? new ProductsView() : null;
         checkout = new CheckoutView(includeDashboardSamples: App.Backend.DemoEnabled && Can(Permission.Dashboard), customers: customers);
         var pages = new List<NavigationPage>();

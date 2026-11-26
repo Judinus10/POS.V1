@@ -5,6 +5,7 @@ using Xpos.Infrastructure;
 using Xpos.Infrastructure.Security;
 using Xpos.Application.Security;
 using Xpos.UI.Models;
+using Xpos.Application.Settings;
 
 namespace Xpos.UI;
 
@@ -14,6 +15,7 @@ public partial class App : Application
     private FileStream? instanceLock;
     internal static LocalAuthentication Auth => ((App)Current).services!.GetRequiredService<LocalAuthentication>();
     internal static BackendEnvironment Backend { get; private set; } = null!;
+    internal static SettingsService Settings => ((App)Current).services!.GetRequiredService<SettingsService>();
     internal static CustomerStore Customers => ((App)Current).services!.GetRequiredService<CustomerStore>();
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -26,6 +28,7 @@ public partial class App : Application
             registrations.AddSingleton(Backend);
             registrations.AddSingleton<IPosStore>(_ => new SqlitePosStore(Backend.DirectoryPath, importLegacy: Backend.DemoEnabled));
             registrations.AddTransient<CustomerStore>();
+            registrations.AddSingleton<SettingsService>();
             registrations.AddSingleton(_ => new LocalAuthentication(Backend.DirectoryPath));
             services = registrations.BuildServiceProvider();
             LocalPosStore.Configure(services.GetRequiredService<IPosStore>(), () => Auth.Current?.Username ?? throw new InvalidOperationException("Sign in first."));
