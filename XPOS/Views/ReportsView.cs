@@ -59,7 +59,7 @@ public sealed partial class ReportsView : UserControl
         if(changingChoices)return;int token=++generation;var filter=Filter();var kind=selectedReport;notice.Text="";exportButton.IsEnabled=printButton.IsEnabled=false;tableHost.Children.Clear();var loading=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};loading.Children.Add(new ProgressBar{IsIndeterminate=true,Width=110,Height=5,Margin=new Thickness(0,0,12,0)});loading.Children.Add(Text("Generating report…",14,false,Paint("#47515C")));tableHost.Children.Add(loading);
         try
         {
-            var calculated=await Task.Run(()=>{var snapshot=ReportingEngine.Read();if(snapshot.Ledger.Receipts.Length==0)snapshot=PreviewSnapshot(snapshot);var report=ReportingEngine.Calculate(snapshot,filter,access);return (Report:report,Table:ReportingEngine.Table(report,kind));});
+            var calculated=await Task.Run(()=>{var snapshot=ReportingEngine.Read();if(App.Backend.DemoEnabled&&snapshot.Ledger.Receipts.Length==0)snapshot=PreviewSnapshot(snapshot);var report=ReportingEngine.Calculate(snapshot,filter,access);return (Report:report,Table:ReportingEngine.Table(report,kind));});
             if(token!=generation)return;data=calculated.Report;table=calculated.Table;error=null;page=0;sortColumn=-1;
             UpdateChoices(data.Source);Refresh();
         }

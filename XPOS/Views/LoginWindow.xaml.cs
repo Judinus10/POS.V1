@@ -9,9 +9,7 @@ public partial class LoginWindow : Window
     private const string PreviewOperator = "Operator";
     private const string PreviewPassword = "";
 
-    private static readonly string OperatorPreferencePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "CompylX", "XPOS", "remember-operator.txt");
+    private static readonly string OperatorPreferencePath = Path.Combine(App.Backend.DirectoryPath, "remember-operator.txt");
 
     public LoginWindow()
     {

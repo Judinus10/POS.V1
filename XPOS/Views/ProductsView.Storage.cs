@@ -9,8 +9,7 @@ namespace Xpos.UI.Views;
 
 public partial class ProductsView
 {
-    private static readonly string CatalogDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CompylX", "XPOS");
+    private static readonly string CatalogDirectory = App.Backend.DirectoryPath;
     private readonly List<string> extraCategories = [];
     private bool catalogAvailable = true;
     private bool savingCatalog;

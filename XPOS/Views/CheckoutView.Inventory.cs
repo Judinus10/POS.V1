@@ -22,8 +22,7 @@ public partial class CheckoutView
 
         inventorySource?.RefreshInventorySnapshot();
         PopulateCategories();
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "CompylX", "XPOS", "settings.json");
+        var path = Path.Combine(App.Backend.DirectoryPath, "settings.json");
         try
         {
             inventoryTracking = false;
@@ -54,6 +53,7 @@ public partial class CheckoutView
     private IEnumerable<Product> BaseCatalog()
     {
         var current = InventoryItems();
+        if (!App.Backend.DemoEnabled) return current.Select(CanonicalProduct);
         var managedKeys = current.Select(CheckoutKey).ToHashSet(StringComparer.Ordinal);
         return current.Select(CanonicalProduct).Concat(Tiles.Select(tile => tile.Product)
             .Concat(Samples.Products).Where(product => !managedKeys.Contains(product.Barcode)))

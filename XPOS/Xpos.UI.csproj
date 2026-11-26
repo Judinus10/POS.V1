@@ -7,6 +7,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Backend/**/*.cs;Verification/**/*.cs;Models/*.cs" />
+    <Compile Include="Models/ProductBarcodes.cs;Models/Samples.cs" />
+    <ProjectReference Include="Backend/Xpos.Application/Xpos.Application.csproj" />
+    <ProjectReference Include="Backend/Xpos.Infrastructure/Xpos.Infrastructure.csproj" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
     <Resource Include="Assets/LoginReference.png" />
     <Resource Include="Assets/XposLogo.png" />
     <Resource Include="Assets/CheckoutReference.png" />

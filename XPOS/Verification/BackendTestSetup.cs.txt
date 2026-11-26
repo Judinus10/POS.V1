@@ -1,0 +1,20 @@
+using System.Runtime.CompilerServices;
+using Xpos.Infrastructure;
+using Xpos.UI.Models;
+internal static class BackendTestSetup
+{
+    [ModuleInitializer]
+    internal static void Initialize()
+    {
+        // Only existing integration suites use a shared directory (including child processes).
+        var assembly = typeof(BackendTestSetup).Assembly.GetName().Name;
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CompylX", "XPOS");
+        if (assembly is "PromotionTests" or "SalesManagement.Tests")
+        {
+            var expected = assembly == "PromotionTests" ? "/tmp/xpos-advanced-tests/" : "/tmp/xpos-sales-tests/";
+            if (!directory.StartsWith(expected, StringComparison.Ordinal)) throw new InvalidOperationException("Set the existing isolated XDG_DATA_HOME test directory before running this test.");
+        }
+        else directory = Path.Combine(Path.GetTempPath(), "xpos-phase1-verification", Guid.NewGuid().ToString("N"));
+        LocalPosStore.Configure(new SqlitePosStore(directory));
+    }
+}

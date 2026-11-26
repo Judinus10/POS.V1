@@ -34,8 +34,7 @@ public sealed partial class SettingsView : UserControl
         public Dictionary<string, string> Values { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
-    private static readonly string SettingsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CompylX", "XPOS", "settings.json");
+    private static readonly string SettingsPath = Path.Combine(App.Backend.DirectoryPath, "settings.json");
 
     private readonly ContentControl content = new();
     private readonly StackPanel menu = new();

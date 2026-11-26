@@ -1,7 +1,7 @@
-namespace Xpos.UI.Models;
+using System.IO;
+using System.Text.Json;
 
-public record LoyaltyTransaction(Guid Id, Guid CustomerId, DateTime At, string Reference, string Operation,
-    long Change, long BalanceAfter, Guid SaleOperationId);
+namespace Xpos.UI.Models;
 
 public sealed partial class CustomerStore
 {

@@ -21,8 +21,8 @@ public partial class MainWindow : Window
         ModernScrollbars.Install();
         InitializeComponent();
 
-        var customers = new CustomerStore();
-        var checkout = new CheckoutView(includeDashboardSamples: true, customers: customers);
+        var customers = App.Customers;
+        var checkout = new CheckoutView(includeDashboardSamples: App.Backend.DemoEnabled, customers: customers);
         var products = new ProductsView();
         var dashboard = new DashboardView(
             () => OpenPage("Checkout"),

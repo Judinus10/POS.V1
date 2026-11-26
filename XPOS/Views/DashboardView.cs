@@ -44,6 +44,7 @@ public partial class DashboardView : UserControl
         AddDrawerRow("Cash Refunds", cashRefunds);
         AddDrawerRow("Cash In / Out", movement);
         AddDrawerRow("Expected Cash", openingCash + cashSales - cashRefunds + movement, emphasized: true);
+        if (!App.Backend.DemoEnabled) RefreshActualSales();
         UpdateReceipts();
         Loaded += OnLoaded;
         SizeChanged += (_, _) => UpdateLayoutForWidth();

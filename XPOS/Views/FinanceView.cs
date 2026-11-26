@@ -44,6 +44,7 @@ public sealed partial class FinanceView : UserControl
 
     public FinanceView()
     {
+        if (!App.Backend.DemoEnabled) { entries.Clear(); countedByDate.Clear(); counted.Text = ""; date = DateTime.Today; RefreshActualLedger(); }
         closeButton = FinanceButton("Close Day (F10)", CloseDay, Tick, primary: true);
         Content = Build();
         Focusable = true;

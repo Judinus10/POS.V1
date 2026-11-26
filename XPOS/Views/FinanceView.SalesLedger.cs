@@ -6,7 +6,7 @@ public sealed partial class FinanceView
     private SalesLedgerSnapshot? actualLedger;private bool actualDateSet;
     private void RefreshActualLedger()
     {
-        try{var state=SalesManagementStore.Read();actualLedger=state.Receipts.Length==0?null:state;}
+        try{var state=SalesManagementStore.Read();actualLedger=App.Backend.DemoEnabled&&state.Receipts.Length==0?null:state;}
         catch(Exception e){Ui.Notice("Finance sales/refunds could not load: "+e.Message);actualLedger=new([],new(),new([],[],100,1249));}
     }
     private Entry[] LedgerEntries()
@@ -14,6 +14,6 @@ public sealed partial class FinanceView
         if(actualLedger==null)return entries.ToArray();
         var real=actualLedger.Receipts.Where(s=>s.BranchId=="local"&&s.Payment=="Cash"&&!actualLedger.IsVoided(s)).Select(s=>new Entry(s.At.DateTime,Sale,"Sale "+s.Code,s.Pricing.Total));
         var refunds=actualLedger.Management.Payments.Where(p=>p.BranchId=="local"&&p.Method=="Cash").Select(p=>new Entry(p.At.DateTime,CashOut,"Cash refund "+actualLedger.Management.Returns.First(r=>r.Id==p.ReturnId).Reference,-p.Amount));
-        return [..real,..refunds,..entries.Skip(8)];
+        return [..real,..refunds,..entries.Skip(App.Backend.DemoEnabled?8:0)];
     }
 }

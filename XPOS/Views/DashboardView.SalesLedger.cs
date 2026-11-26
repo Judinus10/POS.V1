@@ -8,7 +8,7 @@ public partial class DashboardView
     {
         try
         {
-            var ledger=SalesManagementStore.Read();if(ledger.Receipts.Length==0)return;
+            var ledger=SalesManagementStore.Read();if(App.Backend.DemoEnabled&&ledger.Receipts.Length==0)return;
             var today=SalesReporting.Today;var scope=ledger.Receipts.Where(s=>s.BranchId=="local"&&!ledger.IsVoided(s)).ToArray();var metrics=SalesReporting.Metrics(ledger,scope,today,today);
             StoreDate.Text=today.ToString("dd MMMM yyyy, dddd");Metrics.Children.Clear();
             AddMetric("Today's Sales",Money(metrics.Gross),DashboardIcons.Bag,"#EEF8E9","#176500");AddMetric("Transactions",metrics.Transactions.ToString(),DashboardIcons.Receipt,"#E8F0FF","#164CC4");AddMetric("Discounts",Money(metrics.Discounts),DashboardIcons.Tag,"#F3EDFC","#6840A9");AddMetric("Refunds",Money(metrics.Refunds),DashboardIcons.Refund,"#FBEDEF","#AC3645",false);

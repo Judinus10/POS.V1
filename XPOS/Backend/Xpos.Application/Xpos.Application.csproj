@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Xpos.Domain/Xpos.Domain.csproj" />
+    <Compile Include="../../Models/CustomerRules.cs" Link="Models/CustomerRules.cs" />
+    <Compile Include="../../Models/CustomerStore.cs" Link="Models/CustomerStore.cs" />
+    <Compile Include="../../Models/CustomerStore.Loyalty.cs" Link="Models/CustomerStore.Loyalty.cs" />
+    <Compile Include="../../Models/InventoryCatalog.cs" Link="Models/InventoryCatalog.cs" />
+    <Compile Include="../../Models/LocalPosStore.cs" Link="Models/LocalPosStore.cs" />
+    <Compile Include="../../Models/PromotionStore.cs" Link="Models/PromotionStore.cs" />
+    <Compile Include="../../Models/ReportingEngine.cs" Link="Models/ReportingEngine.cs" />
+    <Compile Include="../../Models/SaleJournal.cs" Link="Models/SaleJournal.cs" />
+    <Compile Include="../../Models/SalesManagementStore.cs" Link="Models/SalesManagementStore.cs" />
+    <Compile Include="../../Models/SalesReporting.cs" Link="Models/SalesReporting.cs" />
+    <InternalsVisibleTo Include="Xpos.UI" />
+    <InternalsVisibleTo Include="Xpos.Infrastructure" />
+    <InternalsVisibleTo Include="PromotionTests" />
+    <InternalsVisibleTo Include="Reports.Tests" />
+    <InternalsVisibleTo Include="SalesManagement.Tests" />
+    <InternalsVisibleTo Include="OfferFormTests" />
+    <InternalsVisibleTo Include="OfferProgressTests" />
+    <InternalsVisibleTo Include="OfferSidebarTests" />
+    <InternalsVisibleTo Include="Xpos.Foundation.Tests" />
+  </ItemGroup>
+</Project>

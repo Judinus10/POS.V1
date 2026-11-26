@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="Xpos.UI.csproj" />
+  <Folder Name="/Backend/">
+    <Project Path="Backend/Xpos.Domain/Xpos.Domain.csproj" />
+    <Project Path="Backend/Xpos.Application/Xpos.Application.csproj" />
+    <Project Path="Backend/Xpos.Infrastructure/Xpos.Infrastructure.csproj" />
+    <Project Path="Backend/Xpos.Foundation.Tests/Xpos.Foundation.Tests.csproj" />
+  </Folder>
+</Solution>

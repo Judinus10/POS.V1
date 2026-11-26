@@ -7,7 +7,7 @@ public sealed partial class SalesView
     {
         try
         {
-            var current=SalesManagementStore.Read();previewMode=current.Receipts.Length==0;
+            var current=SalesManagementStore.Read();previewMode=App.Backend.DemoEnabled&&current.Receipts.Length==0;
             ledger=previewMode?previewLedger??=BuildPreview():current;loadError=null;
             if(!datesInitialized){datesInitialized=true;var latest=ledger.Receipts.OrderByDescending(s=>s.At).FirstOrDefault();if(latest!=null){from=to=latest.At.Date;if(previewMode)presets.SelectedIndex=4;}}
             subtitle.Text=previewMode?"UI Preview · linked sample receipts · returns stay in memory":"Find, view, reprint or return a past sale";
