@@ -44,7 +44,7 @@ public sealed partial class OffersView
             BuildFrame(existing);
             selected=new(products,initial.ProductIds);rewards=new(products,original.RewardProducts);bundleChoice=new(products,[]);
             categories=Multi(original.Categories.Concat(productCatalog.Categories).Concat(productCatalog.Products.Select(p=>p.Category)).Distinct(StringComparer.OrdinalIgnoreCase).Order(),original.Categories,92);
-            payments=Multi(new[]{"Cash","Card","Other"},original.PaymentMethods,85);people=Multi(customers.Customers,customers.Customers.Where(c=>original.Customers.Contains(c.Id)),110);days=Multi(Enum.GetValues<DayOfWeek>(),original.Weekdays,100);
+            payments=Multi(new[]{"Cash","Card","Other","Mixed"},original.PaymentMethods,85);people=Multi(customers.Customers,customers.Customers.Where(c=>original.Customers.Contains(c.Id)),110);days=Multi(Enum.GetValues<DayOfWeek>(),original.Weekdays,100);
             tierRows=EntryGrid(original.Tiers.Select(t=>new TierEntry{Threshold=t.Threshold.ToString(CultureInfo.CurrentCulture),Value=t.Value.ToString(CultureInfo.CurrentCulture)}),("Minimum","Threshold"),("Discount Value","Value"));
             couponRows=EntryGrid((duplicate?Array.Empty<CouponRule>():original.Coupons).Select(c=>new CouponEntry{Code=c.Code,Total=OfferFormPolicy.Optional(c.TotalLimit),Customer=OfferFormPolicy.Optional(c.PerCustomerLimit)}),("Coupon Code","Code"),("Total Uses (optional)","Total"),("Uses per Customer","Customer"));
             BuildEssential(existing);BuildConditions();BuildDiscounts();BuildSchedule();BuildLimits();BuildEligibility();BuildBundles();BuildCoupons();

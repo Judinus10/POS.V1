@@ -16,7 +16,8 @@ public sealed partial class OffersView
                 if(offer==null||currentErrors.Count>0){previewSummary.Text="Your offer preview will appear here.";Help(previewBody,"Enter the offer details and choose eligible items to see an example.");return;}
                 var rule=PromotionRules.For(offer);var example=SampleCart(offer);
                 var now=DateTimeOffset.UtcNow;var at=now>=offer.Starts&&now<offer.Ends?now:offer.Starts;
-                var customer=customers.Customers.FirstOrDefault(c=>rule.Customers.Contains(c.Id)||rule.Groups.Any(g=>g.Members.Contains(c.Id)));
+                var customer=customers.Customers.FirstOrDefault(c=>c.Active && (rule.Customers.Length==0||rule.Customers.Contains(c.Id)) && (rule.Groups.Length==0||rule.Groups.Any(g=>g.Members.Contains(c.Id))) &&
+                    (rule.Scope==OfferScope.Customer||rule.Customers.Length>0||rule.Groups.Length>0||rule.LoyaltyMember||rule.FirstPurchase||rule.Birthday||rule.Reward==RewardKind.BonusPoints));
                 var context=new PromotionContext{CustomerId=customer?.Id,Payment=rule.PaymentMethods.FirstOrDefault()??"Cash",Coupons=rule.Coupons.Take(1).Select(c=>c.Code).ToArray(),
                     LoyaltyMember=customer!=null&&customers.LoyaltyEnabled,FirstPurchase=customer!=null&&!customers.Purchases.Any(p=>p.CustomerId==customer.Id),Birthday=identities.FirstOrDefault(i=>i.CustomerId==customer?.Id)?.Birthday,Redemptions=usage};
                 var quote=PricingEngine.Quote(example,0,productCatalog,new([offer],host.catalog.TimeZoneId),at,context);
@@ -43,7 +44,7 @@ public sealed partial class OffersView
                 if(quote.Lines.Length>1)Help(previewBody,$"Example total: LKR {quote.Total:N2} · Saved LKR {quote.Discount:N2}");
                 var conflicts=host.catalog.Offers.Where(o=>o.Id!=offer.Id&&o.Enabled&&offer.Enabled&&o.Starts<offer.Ends&&offer.Starts<o.Ends&&
                     (o.ProductIds.Length==0||offer.ProductIds.Length==0||o.ProductIds.Intersect(offer.ProductIds).Any())).ToArray();
-                if(conflicts.Length>0)Help(previewBody,"Other offers may compete: "+string.Join(", ",conflicts.Take(3).Select(o=>o.Name))+". Checkout uses the existing best-benefit and stacking rules.");
+                if(conflicts.Length>0)Help(previewBody,"Other offers may compete: "+string.Join(", ",conflicts.Take(3).Select(o=>o.Name))+". Checkout selects the best exclusive monetary benefit, then applies stackable rules by priority. Bundle reward units cannot be reused.");
                 if(!isAdvanced&&HasAdvancedSettings())modeNotice.Text="Advanced settings are retained and still apply. Choose Advanced Offer to review them.";
             }
             catch(Exception){previewSummary.Text="Preview not available for this example.";Help(previewBody,"Review the offer settings to calculate an example.");}

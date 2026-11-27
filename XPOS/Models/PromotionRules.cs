@@ -46,6 +46,7 @@ public record PromotionRules
         Reward = p.Kind == PromotionKind.Percentage ? RewardKind.Percentage : RewardKind.FixedDiscount };
 }
 public record PromotionRedemption(Guid OperationId, Guid OfferId, Guid? CustomerId, string? Coupon, int Uses, decimal Discount, int BonusPoints, DateTimeOffset At);
+public record PromotionChange(Guid Id, Guid OfferId, string Action, string Operator, DateTimeOffset At, long Revision, Promotion? Before, Promotion? After);
 public record PromotionContext
 {
     public Guid? CustomerId { get; init; }

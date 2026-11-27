@@ -37,4 +37,22 @@ public static class PromotionValidation
         if (r.Scope == OfferScope.Coupon && r.Coupons.Length == 0 || r.Coupons.Any(c => !Regex.IsMatch(PricingEngine.NormalizeCoupon(c.Code), "^[A-Z0-9_-]{3,32}$") || c.TotalLimit < 0 || c.PerCustomerLimit < 0) || r.Coupons.Select(c => PricingEngine.NormalizeCoupon(c.Code)).Distinct().Count() != r.Coupons.Length) e["Coupons"] = "Use unique 3–32 character coupon codes (letters, digits, _ or -) and nonnegative limits.";
         return e;
     }
+
+    // Additional write-time checks. Previously saved offers remain readable,
+    // so a legacy rule can be edited instead of blocking the whole checkout.
+    public static Dictionary<string, string> SaveErrors(Promotion o)
+    {
+        var e = Errors(o); var r = PromotionRules.For(o);
+        if (r.Scope == OfferScope.Quantity && r.MinimumQuantity <= 0 && r.Tiers.Length == 0)
+            e["MinQty"] = "Enter a positive minimum quantity or a tier.";
+        if (r.Reward == RewardKind.BonusPoints && r.Tiers.Any(t => t.Value <= 0 || t.Value > 1000000 || decimal.Truncate(t.Value) != t.Value))
+            e["Tiers"] = "Bonus-point tiers require whole numbers from 1 to 1,000,000.";
+        if (r.PaymentMethods.Any(m => !new[] { "Cash", "Card", "Other", "Mixed" }.Contains(m, StringComparer.OrdinalIgnoreCase)))
+            e["Payment"] = "Choose Cash, Card, Other or an explicitly supported Mixed method.";
+        if (r.Scope == OfferScope.Customer && r.Customers.Length == 0 && r.Groups.Length == 0 && !r.Birthday && !r.LoyaltyMember && !r.FirstPurchase && r.Reward != RewardKind.BonusPoints)
+            e["Group"] = "Select customers, a customer group or an eligibility condition.";
+        if (r.Bundle.Any(b => b.Products.Distinct().Count() != b.Products.Length) || r.RewardProducts.Distinct().Count() != r.RewardProducts.Length)
+            e["Bundle"] = "Remove duplicate product IDs from bundle and reward groups.";
+        return e;
+    }
 }

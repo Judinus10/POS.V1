@@ -31,8 +31,8 @@ public partial class CheckoutView
         timer.Tick += (_, _) =>
         {
             if (!IsVisible || cart.Count == 0 || completingSale) return;
-            var before = PricingEngine.Signature(pricedBill); UpdatePromotions();
-            if (before != PricingEngine.Signature(pricedBill)) Refresh();
+            var before = PricingEngine.Signature(pricedBill); var oldError = pricingError; var oldNotices = pricedBill.Notices; UpdatePromotions();
+            if (before != PricingEngine.Signature(pricedBill) || oldError != pricingError || !oldNotices.SequenceEqual(pricedBill.Notices)) Refresh();
         };
         Loaded += (_, _) => timer.Start(); Unloaded += (_, _) => timer.Stop();
     }

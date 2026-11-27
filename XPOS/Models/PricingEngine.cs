@@ -37,23 +37,58 @@ public static class PricingEngine
         var exclusive = candidates.Where(c => !c.Rule.Stackable).ToArray();
         var chosen = Choose(exclusive, available);
         var applied = new List<AppliedPromotion>();
+        // Explicit stacking may combine monetary discounts, but the same physical
+        // units must not satisfy multiple bundle / buy-get reward cycles.
+        var bundleCapacity = new Dictionary<int, decimal>(available);
+        var bundleNet = available.Keys.ToDictionary(key => key, key => basis[key]);
+        static bool IsBundle(Candidate c) => c.Rule.Scope is OfferScope.Bundle or OfferScope.BuyGet;
+        void ReserveBundle(Candidate c)
+        {
+            if (!IsBundle(c)) return;
+            foreach (var pair in c.Reserved)
+            {
+                var before = bundleCapacity[pair.Key];
+                var consumed = Money(bundleNet[pair.Key] * pair.Value / before);
+                bundleCapacity[pair.Key] -= pair.Value;
+                bundleNet[pair.Key] = Math.Clamp(bundleNet[pair.Key] - consumed, 0, basis[pair.Key]);
+            }
+        }
         void Apply(Candidate c)
         {
             var weights = c.Weights.ToDictionary(p => p.Key, p => Math.Min(basis[p.Key], p.Value));
             var amount = Math.Min(c.Amount, weights.Values.Sum());
             var allocation = Allocate(Money(amount), weights);
-            foreach (var a in allocation) basis[a.LineKey] -= a.Amount;
+            foreach (var a in allocation)
+            {
+                var previous = basis[a.LineKey];
+                basis[a.LineKey] -= a.Amount;
+                // Ordinary stackable discounts reduce the unreserved pool pro rata.
+                // Bundle rewards instead affect only the quantities reserved below.
+                if (!IsBundle(c) && bundleNet.ContainsKey(a.LineKey) && previous > 0)
+                    bundleNet[a.LineKey] = Math.Min(basis[a.LineKey], Money(bundleNet[a.LineKey] * basis[a.LineKey] / previous));
+            }
             if (amount > 0 || c.Points > 0) applied.Add(new(c.Offer.Id, c.Offer.Name,
                 $"{c.Rule.Scope} · {(c.Rule.Stackable ? "explicit stacking" : "best eligible exclusive benefit")} · priority {c.Rule.Priority}", c.Uses,
                 c.Coupon, amount, c.Points, allocation) { Definition = c.Offer });
         }
-        foreach (var c in chosen.OrderByDescending(c => c.Rule.Priority).ThenBy(c => c.Offer.Id)) Apply(c);
+        foreach (var c in chosen.OrderByDescending(c => c.Rule.Priority).ThenBy(c => c.Offer.Id))
+        {
+            Apply(c); ReserveBundle(c);
+        }
         foreach (var group in candidates.Where(c => c.Rule.Stackable).GroupBy(c => c.Offer.Id).OrderByDescending(g => g.First().Rule.Priority).ThenBy(g => g.Key))
         {
             // Rebuild against the remaining payable amounts so stacking percentages cannot over-discount.
+            var sample = group.First();
             var netLines = lines.Select(l => l with { FinalLineTotal = basis[l.Key] }).ToArray();
-            var sample = group.First(); var c = Build(sample.Offer, sample.Rule, netLines, catalog, context).OrderByDescending(c => c.Amount).ThenByDescending(c => c.Uses).FirstOrDefault();
-            if (c != null) Apply(c);
+            if (IsBundle(sample))
+            {
+                netLines = netLines.Where(l => bundleCapacity.GetValueOrDefault(l.Key) > 0)
+                    .Select(l => l with { Quantity = bundleCapacity[l.Key],
+                        FinalLineTotal = bundleNet[l.Key] }).ToArray();
+            }
+            var c = Build(sample.Offer, sample.Rule, netLines, catalog, context)
+                .Where(c => c.Amount > 0 || c.Points > 0).OrderByDescending(c => c.Amount).ThenByDescending(c => c.Uses).FirstOrDefault();
+            if (c != null) { Apply(c); ReserveBundle(c); }
         }
         foreach (var code in context.Coupons.Select(NormalizeCoupon).Distinct())
             if (!applied.Any(a => a.Coupon == code)) notices.Add($"Coupon {code}: invalid, expired, exhausted, conflicting or conditions not met.");
@@ -85,7 +120,11 @@ public static class PricingEngine
             if (!(start < end ? time >= start && time < end : time >= start || time < end)) return false;
         }
         if (r.Weekdays.Length > 0 && !r.Weekdays.Contains(day)) return false;
+        // Mixed tenders are not proof that the entire bill was paid by any
+        // individual method. Only a specifically configured Mixed rule can match.
         if (r.PaymentMethods.Length > 0 && !r.PaymentMethods.Contains(c.Payment, StringComparer.OrdinalIgnoreCase)) return false;
+        if (r.Scope == OfferScope.Customer && !c.CustomerId.HasValue) return false;
+        if (r.Scope == OfferScope.Quantity && r.MinimumQuantity <= 0 && r.Tiers.Length == 0) return false;
         if (r.Customers.Length > 0 && (c.CustomerId == null || !r.Customers.Contains(c.CustomerId.Value))) return false;
         if (r.Groups.Length > 0 && (c.CustomerId == null || !r.Groups.Any(g => g.Members.Contains(c.CustomerId.Value)))) return false;
         if (r.Reward == RewardKind.BonusPoints && (!c.LoyaltyMember || !c.CustomerId.HasValue)) return false;
@@ -125,6 +164,8 @@ public static class PricingEngine
             var tier = r.Tiers.Where(t => Meets(measure, t.Threshold)).OrderByDescending(t => t.Threshold).FirstOrDefault();
             if (tier == null) yield break; value = tier.Value;
         }
+        // Legacy persisted tiers may predate the current editor validation.
+        if (r.Reward == RewardKind.BonusPoints && (value <= 0 || value > 1000000 || decimal.Truncate(value) != value)) yield break;
         var reserved = eligible.ToDictionary(l => l.Key, l => l.Quantity);
         var weights = eligible.ToDictionary(l => l.Key, l => l.FinalLineTotal);
         var maxUses = r.TransactionLimit;
@@ -137,19 +178,22 @@ public static class PricingEngine
             if (definition.TotalLimit > 0) maxUses = Math.Min(maxUses, definition.TotalLimit - history.Where(h => h.Coupon == coupon).Sum(h => h.Uses));
             if (definition.PerCustomerLimit > 0) maxUses = Math.Min(maxUses, definition.PerCustomerLimit - history.Where(h => h.Coupon == coupon && h.CustomerId == context.CustomerId).Sum(h => h.Uses));
         }
+        if (maxUses <= 0) yield break;
         if (r.Scope is OfferScope.Bundle or OfferScope.BuyGet)
         {
+            // Category restrictions apply to reward products as well as buy targets.
+            var bundleLines = lines.Where(l => r.Categories.Length == 0 || r.Categories.Contains(l.Category, StringComparer.OrdinalIgnoreCase)).ToArray();
             for (var uses = 1; uses <= maxUses; uses++)
             {
                 var demands = r.Scope == OfferScope.Bundle
                     ? r.Bundle.Where(p => !p.Optional).Select(p => new BundleAllocator.Demand(p.Products, p.Quantity * uses, true)).ToList()
                     : new List<BundleAllocator.Demand> { new(r.RewardProducts.Length == 0 ? o.ProductIds : r.RewardProducts, r.RewardQuantity * uses, true), new(o.ProductIds, r.BuyQuantity * uses, false) };
-                var allocation = BundleAllocator.Allocate(lines, demands.ToArray(), r.Scope == OfferScope.BuyGet);
+                var allocation = BundleAllocator.Allocate(bundleLines, demands.ToArray(), r.Scope == OfferScope.BuyGet);
                 if (allocation == null) break;
                 if (r.Scope == OfferScope.Bundle)
                     foreach (var part in r.Bundle.Where(p => p.Optional))
                     {
-                        var withOptional = BundleAllocator.Allocate(lines, [.. demands, new(part.Products, part.Quantity * uses, true)], false);
+                        var withOptional = BundleAllocator.Allocate(bundleLines, [.. demands, new(part.Products, part.Quantity * uses, true)], false);
                         if (withOptional != null) { demands.Add(new(part.Products, part.Quantity * uses, true)); allocation = withOptional; }
                     }
                 reserved = allocation.Reserved; weights = allocation.Weights;
@@ -161,7 +205,7 @@ public static class PricingEngine
         }
         var perUnit = r.Scope is OfferScope.Product or OfferScope.Quantity or OfferScope.Weight or OfferScope.Volume;
         decimal discount;
-        if (o.Rules == null) discount = eligible.Sum(l => Money(l.OriginalUnitPrice * l.Quantity) - o.UnitPrice(l.OriginalUnitPrice) * l.Quantity);
+        if (o.Rules == null) discount = eligible.Sum(l => Math.Max(0, l.FinalLineTotal - Money(o.UnitPrice(l.OriginalUnitPrice) * l.Quantity)));
         else if (perUnit && r.Reward == RewardKind.FixedPrice) discount = eligible.Sum(l => Math.Max(0, l.FinalLineTotal - Money(value * l.Quantity)));
         else discount = Reward(r.Reward, value, spend, perUnit ? quantity : 1, false);
         if (r.MaximumDiscount > 0) discount = Math.Min(discount, r.MaximumDiscount);
@@ -180,10 +224,10 @@ public static class PricingEngine
             do { changed = false; foreach (var c in pending.ToArray()) if (component.Any(x => x.Offer.Id == c.Offer.Id || x.Reserved.Keys.Intersect(c.Reserved.Keys).Any())) { component.Add(c); pending.Remove(c); changed = true; } } while (changed);
             var groups = component.GroupBy(c => c.Offer.Id).Select(g => g.OrderByDescending(c => c.Amount).ToArray()).OrderByDescending(g => g[0].Amount).ToArray();
             var best = new List<Candidate>(); var current = new List<Candidate>(); var used = new Dictionary<int, decimal>();
-            decimal bestValue = -1; long bestPriority = long.MinValue; int bestPoints = -1; int visited = 0;
+            decimal bestValue = -1; long bestPriority = long.MinValue; long bestPoints = -1; int visited = 0;
             var upper = new decimal[groups.Length + 1];
             for (int i = groups.Length - 1; i >= 0; i--) upper[i] = upper[i + 1] + groups[i].Max(c => c.Amount);
-            void Search(int index, decimal value, long priority, int points)
+            void Search(int index, decimal value, long priority, long points)
             {
                 if (++visited > 250000) throw new InvalidOperationException("Too many overlapping promotion combinations. Simplify conflicting rules before checkout.");
                 if (value + upper[index] < bestValue) return;

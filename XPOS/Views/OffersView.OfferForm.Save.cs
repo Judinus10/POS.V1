@@ -64,7 +64,7 @@ public sealed partial class OffersView
         }
         private Dictionary<string,string> Validate(Promotion offer)
         {
-            var errors=PromotionValidation.Errors(offer);var rule=PromotionRules.For(offer);
+            var errors=PromotionValidation.SaveErrors(offer);var rule=PromotionRules.For(offer);
             if(rule.Scope==OfferScope.Quantity&&rule.MinimumQuantity<=0&&rule.Tiers.Length==0)errors["MinQty"]="Enter a minimum quantity, or configure a quantity tier.";
             if(type.SelectedIndex==10&&rule.Tiers.Length==0)errors["Tiers"]="Add at least one discount tier.";
             return errors;

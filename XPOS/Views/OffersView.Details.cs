@@ -24,11 +24,26 @@ public sealed partial class OffersView
         if (r.Scope == OfferScope.BuyGet) Help(panel, $"Buy {r.BuyQuantity} + reward {r.RewardQuantity}; rewards must be present in cart.");
         Help(panel, $"Maximum discount: {(r.MaximumDiscount == 0 ? "uncapped" : $"LKR {r.MaximumDiscount:N2}")}\nTier basis: {r.TierBasis} · " + string.Join("; ", r.Tiers.Select(t => $"{t.Threshold} → {t.Value}")));
         Help(panel, $"Customer IDs: {string.Join(", ", r.Customers)}\nGroups: {string.Join(", ", r.Groups.Select(g => g.Name + " (" + g.Members.Length + ")"))}\nLoyalty: {r.LoyaltyMember} · First purchase: {r.FirstPurchase} · Birthday: {r.Birthday}");
-        Help(panel, $"Weekdays: {(r.Weekdays.Length == 0 ? "Every day" : string.Join(", ", r.Weekdays))}\nDaily window: {r.DailyStart?.ToString() ?? "none"} – {r.DailyEnd?.ToString() ?? "none"}\nTotal limit: {r.TotalLimit} · Per-customer: {r.CustomerLimit} · Per-transaction: {r.TransactionLimit} (0 means unlimited where allowed)\nPriority: {r.Priority} · {(r.Stackable ? "Stackable on remaining net" : "Exclusive; highest monetary benefit")}");
+        Help(panel, $"Weekdays: {(r.Weekdays.Length == 0 ? "Every day" : string.Join(", ", r.Weekdays))}\nDaily window: {r.DailyStart?.ToString() ?? "none"} – {r.DailyEnd?.ToString() ?? "none"}\nTotal limit: {r.TotalLimit} · Per-customer: {r.CustomerLimit} · Per-transaction: {r.TransactionLimit} (0 means unlimited where allowed)\nPriority: {r.Priority} · {(r.Stackable ? "Stackable on remaining net; bundle units cannot be reused" : "Exclusive; highest monetary benefit")}");
         foreach (var c in r.Coupons) Help(panel, $"Coupon {c.Code} · Total {c.TotalLimit} · Per-customer {c.PerCustomerLimit}");
         if (r.Bank.Length > 0) Help(panel, $"Bank {r.Bank}: INTEGRATION REQUIRED. This POS has no trusted bank verification; generic Card never qualifies.");
         if (r.Birthday) Help(panel, "A recorded birthday is required; customers without birthday evidence do not qualify.");
-        if (!PreviewOffers.Any(p => p.Id == offer.Id)) Help(panel, "Recorded uses: " + PromotionStore.Usage().Where(u => u.OfferId == offer.Id).Sum(u => u.Uses));
+        if (!PreviewOffers.Any(p => p.Id == offer.Id))
+        {
+            var usage = PromotionStore.Usage().Where(u => u.OfferId == offer.Id).ToArray();
+            var uses = usage.Sum(u => u.Uses);
+            Section(panel, "Redemption history");
+            Help(panel, $"Recorded uses: {uses} · Remaining: {(r.TotalLimit == 0 ? "Unlimited" : Math.Max(0, r.TotalLimit - uses).ToString())}\nDiscount granted: LKR {usage.Sum(u => u.Discount):N2} · Bonus points: {usage.Sum(u => (long)u.BonusPoints):N0}");
+            foreach (var coupon in r.Coupons)
+            {
+                var redeemed = usage.Where(u => u.Coupon == PricingEngine.NormalizeCoupon(coupon.Code)).Sum(u => u.Uses);
+                Help(panel, $"{coupon.Code}: {redeemed} used · {(coupon.TotalLimit == 0 ? "Unlimited" : Math.Max(0, coupon.TotalLimit - redeemed).ToString())} remaining");
+            }
+            Section(panel, "Recent offer changes");
+            var changes = PromotionStore.History(offer.Id).OrderByDescending(a => a.Revision).Take(5).ToArray();
+            if (changes.Length == 0) Help(panel, "No change history recorded yet.");
+            foreach (var change in changes) Help(panel, $"{Local(change.At):g} · {change.Action} · {change.Operator}");
+        }
         if (preview)
         {
             var source = InventoryCatalog.Read();

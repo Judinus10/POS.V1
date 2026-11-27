@@ -161,6 +161,63 @@ try
     Check(inventoryStore.Revision==rev&&!PromotionStore.Receipts().Any(r=>r.OperationId==invalidSale)&&InventoryCatalog.Read().Products.Single().Stock==2.25m,"Insufficient stock sale did not roll back");
     reopenedAuth.SignOut(); Denied(()=>HeldBillStore.Read("owner"));
     Console.WriteLine("Phase 5 checkout checks passed.");
+    // Phase 6: pure pricing tests and a durable single-use coupon redemption.
+    var now = DateTimeOffset.UtcNow;
+    var soap = new ProductRecord("Soap", "SOAP", "SOAP", "Household", "Piece", 10, 30, 100, true);
+    var testCatalog = new ProductCatalog([soap], ["Household"]);
+    var soapInput = new PricingInput(1, soap.Id, soap.Barcode, soap.Name, soap.Category, 3, soap.Price);
+    Promotion Rule(OfferScope scope, decimal value, PromotionRules rules) => new(Guid.NewGuid(), "Phase 6 test", [soap.Id], PromotionKind.Percentage, value, now.AddDays(-1), now.AddDays(1)) { Rules = rules with { Scope = scope } };
+    SaleQuote TestQuote(Promotion[] offers, PromotionContext? context = null, PricingInput? item = null) => PricingEngine.Quote([item ?? soapInput], 0, testCatalog, new(offers, "UTC"), now, context ?? new());
+    var free = Rule(OfferScope.BuyGet, 100, new() { BuyQuantity = 2, RewardQuantity = 1 });
+    var second = free with { Id = Guid.NewGuid(), Rules = free.Rules! with { Stackable = true } };
+    Check(TestQuote([free, second]).Total == 60 && TestQuote([free, second]).Applied.Length == 1, "Stacking reused buy/get quantities");
+    var stackedFirst = free with { Rules = free.Rules! with { Stackable = true, Priority = 10 } };
+    Check(TestQuote([stackedFirst, second]).Applied.Length == 1, "Two stackable buy/get offers reused units");
+    var twoCycles = TestQuote([free, second], item: soapInput with { Quantity = 6 });
+    Check(twoCycles.Applied.Length == 2 && twoCycles.Total == 120, "Separate bundle cycles incorrectly priced");
+    var percent = Rule(OfferScope.Product, 10, new());
+    var stackPercent = Rule(OfferScope.Cart, 10, new() { Stackable = true });
+    Check(TestQuote([percent, stackPercent]).Total == 72.9m, "Normal percentage stacking changed");
+    var quantityOffer = Rule(OfferScope.Quantity, 10, new() { MinimumQuantity = 3 });
+    Check(TestQuote([quantityOffer], item: soapInput with { Quantity = 2 }).Total == 60 && TestQuote([quantityOffer]).Total == 81, "Quantity threshold incorrect");
+    var expired = percent with { Starts = now.AddDays(-2), Ends = now };
+    Check(TestQuote([expired]).Total == 90, "Expired offer remained active");
+    var bundle = Rule(OfferScope.Bundle, 10, new() { Bundle = [new([soap.Id], 2)] });
+    Check(TestQuote([bundle], item: soapInput with { Quantity = 1 }).Total == 30 && TestQuote([bundle]).Total == 84, "Bundle threshold or reward incorrect");
+    var customerOnly = Rule(OfferScope.Customer, 10, new());
+    Check(TestQuote([customerOnly]).Total == 90 && PromotionValidation.SaveErrors(customerOnly).Count > 0, "Unrestricted customer rule accepted");
+    var cardOnly = Rule(OfferScope.Payment, 10, new() { PaymentMethods = ["Card"] });
+    Check(TestQuote([cardOnly], new() { Payment = "Mixed" }).Total == 90 && TestQuote([cardOnly], new() { Payment = "Card" }).Total == 81, "Mixed payment wrongly qualified for card offer");
+    var tierPoints = Rule(OfferScope.Cart, 5, new() { Reward = RewardKind.BonusPoints, Tiers = [new(1, 1.5m)] });
+    Check(PromotionValidation.SaveErrors(tierPoints).ContainsKey("Tiers"), "Fractional bonus-point tier accepted");
+    Check(TestQuote([tierPoints], new() { CustomerId = Guid.NewGuid(), LoyaltyMember = true }).BonusPoints == 0, "Legacy fractional point tier granted points");
+    var legacyOffer = new Promotion(Guid.NewGuid(), "Legacy", [legacyProduct.Id], PromotionKind.Percentage, 10, now.AddDays(-1), now.AddDays(1));
+    var fractional = PricingEngine.Quote([input with { Quantity = 0.333m }], 0, InventoryCatalog.Read(), new([legacyOffer], "UTC"), now);
+    Check(PaymentRules.IsMoney(fractional.Total) && fractional.Payable.Sum(x => x.Amount) == fractional.Total, "Legacy fractional price does not balance");
+    Check(reopenedAuth.SignIn("owner", "Recovered-owner-password-123"), "Offer manager login failed");
+    var coupon = new Promotion(Guid.NewGuid(), "Single use", [legacyProduct.Id], PromotionKind.Percentage, 10, now.AddDays(-1), now.AddDays(1)) { Rules = new() { Scope = OfferScope.Coupon, Coupons = [new("ONEUSE", 1)] } };
+    var initialRevision = PromotionStore.Read().Revision;
+    var savedOffers = PromotionStore.Save(coupon, initialRevision);
+    Denied(() => PromotionStore.Save(coupon, initialRevision));
+    Denied(() => PromotionStore.Save(coupon with { Id = Guid.NewGuid() }, savedOffers.Revision));
+    Check(PromotionStore.History(coupon.Id).Single().Action == "Created", "Offer creation audit missing");
+    var promoQuote = PromotionStore.Quote([input], 0, null, "Cash", [" oneuse "]);
+    Check(promoQuote.Total == 135.22m && promoQuote.Applied.Single().Coupon == "ONEUSE", "Single-use coupon pricing incorrect");
+    var promoOperation = Guid.NewGuid();
+    var promoTax = PaymentRules.Tax(checkoutPrefs, promoQuote.Total);
+    int CouponSale(Guid id) => storeCustomer.CompleteSale(null, promoQuote.Total, "Rice", 1, [new(legacyProduct.Id, 1m)], id, true, "Cash", promoQuote, promoQuote.Total, [new("Cash", promoQuote.Total)], promoTax);
+    var couponReceipt = CouponSale(promoOperation);
+    Check(CouponSale(promoOperation) == couponReceipt, "Coupon receipt retry not idempotent");
+    var afterCoupon = inventoryStore.Revision;
+    Denied(() => CouponSale(Guid.NewGuid()));
+    Check(inventoryStore.Revision == afterCoupon && PromotionStore.Usage().Count(x => x.OfferId == coupon.Id) == 1 && InventoryCatalog.Read().Products.Single().Stock == 1.25m, "Exhausted coupon changed stock or usage");
+    Check(PromotionStore.Quote([input], 0, null, "Cash", ["ONEUSE"]).Total == legacyProduct.Price, "Coupon remained eligible after redemption");
+    Check(PromotionStore.Remove(coupon.Id, PromotionStore.Read().Revision), "Used offer was not archived");
+    Check(!PromotionStore.Read().Offers.Single(o => o.Id == coupon.Id).Enabled && PromotionStore.History(coupon.Id).Last().Action == "Archived", "Offer archive audit missing");
+    Check(new SqlitePosStore(inventoryFolder).Read(d => d.Get("promotion-audit-v1", () => Array.Empty<PromotionChange>())).Length == 2, "Offer audit not persisted");
+    reopenedAuth.SignOut(); Denied(() => PromotionStore.History(coupon.Id));
+    Console.WriteLine("Phase 6 promotion checks passed.");
+
 
 }
 finally

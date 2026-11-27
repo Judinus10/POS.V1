@@ -35,15 +35,23 @@ internal static class PromotionStore
         if (catalog.Revision != expectedRevision) throw new InvalidOperationException("Offers changed elsewhere. Reopen this dialog before saving.");
         var prior = catalog.Offers.FirstOrDefault(o => o.Id == offer.Id);
         var products = doc.Get("products", () => new ProductCatalog([], []));
-        var errors = PromotionValidation.Errors(offer);
+        var errors = PromotionValidation.SaveErrors(offer);
         if (errors.Count > 0) throw new InvalidOperationException(errors.First().Value);
         if (offer.Enabled && offer.Ends <= DateTimeOffset.UtcNow && (prior == null || !prior.Enabled))
             throw new InvalidOperationException("Update the validity period before activating an expired offer.");
         var rule = PromotionRules.For(offer);
+        var previousRule = prior == null ? null : PromotionRules.For(prior);
+        var previousTargets = prior == null ? new HashSet<Guid>() : prior.ProductIds.Concat(previousRule!.RewardProducts).Concat(previousRule!.Bundle.SelectMany(b => b.Products)).ToHashSet();
+        var knownCategories = products.Categories.Concat(products.Products.Select(p => p.Category)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (rule.Categories.Any(c => !knownCategories.Contains(c))) throw new InvalidOperationException("A selected category no longer exists.");
+        var activeCustomers = doc.Get("customers", () => new CustomerData([], [], 100, 1249)).Customers.Where(c => c.Active).Select(c => c.Id).ToHashSet();
+        var previousCustomers = previousRule == null ? new HashSet<Guid>() : previousRule.Customers.Concat(previousRule.Groups.SelectMany(g => g.Members)).ToHashSet();
+        if (rule.Customers.Concat(rule.Groups.SelectMany(g => g.Members)).Any(id => !activeCustomers.Contains(id) && (offer.Enabled || !previousCustomers.Contains(id))))
+            throw new InvalidOperationException("A selected customer is missing or inactive.");
         foreach (var id in offer.ProductIds.Concat(rule.RewardProducts).Concat(rule.Bundle.SelectMany(b => b.Products)).Distinct())
         {
             var product = products.Products.SingleOrDefault(p => p.Id == id) ?? throw new InvalidOperationException("A selected product no longer exists.");
-            if (!product.Active && (prior == null || !prior.ProductIds.Contains(id))) throw new InvalidOperationException(product.Name + " is inactive.");
+            if (!product.Active && (offer.Enabled || !previousTargets.Contains(id))) throw new InvalidOperationException(product.Name + " is inactive.");
             if (rule.Scope == OfferScope.Product && rule.Reward is RewardKind.FixedDiscount or RewardKind.FixedPrice && offer.Value > product.Price)
                 throw new InvalidOperationException("The reward exceeds " + product.Name + "'s selling price.");
         }
@@ -61,7 +69,9 @@ internal static class PromotionStore
                 throw new InvalidOperationException("Birthday eligibility data is invalid.");
             doc.Set("promotion-identities", identities);
         }
-        doc.Set("promotions", updated); return updated;
+        doc.Set("promotions", updated);
+        RecordChange(doc, prior, offer, prior == null ? "Created" : prior.Enabled != offer.Enabled ? (offer.Enabled ? "Activated" : "Deactivated") : "Updated", updated.Revision);
+        return updated;
     });
     internal static bool Remove(Guid id, long expectedRevision) => LocalPosStore.Update(doc =>
     {
@@ -69,24 +79,45 @@ internal static class PromotionStore
         var current = From(doc);
         if (current.Revision != expectedRevision) throw new InvalidOperationException("Offers changed. Refresh and try again.");
         if (!current.Offers.Any(o => o.Id == id)) throw new InvalidOperationException("This offer no longer exists.");
-        var used = doc.Get("receipts", () => Array.Empty<CompletedReceipt>()).Any(r => r.Pricing.Lines.Any(l => l.OfferId == id) || r.Pricing.Applied.Any(a => a.OfferId == id));
+        var prior = current.Offers.Single(o => o.Id == id);
+        var used = doc.Get("promotion-redemptions", () => Array.Empty<PromotionRedemption>()).Any(u => u.OfferId == id) ||
+            doc.Get("receipts", () => Array.Empty<CompletedReceipt>()).Any(r => r.Pricing.Lines.Any(l => l.OfferId == id) || r.Pricing.Applied.Any(a => a.OfferId == id));
         var next = used ? current.Offers.Select(o => o.Id == id ? o with { Enabled = false } : o).ToArray()
             : current.Offers.Where(o => o.Id != id).ToArray();
-        doc.Set("promotions", current with { Offers = next, Revision = checked(current.Revision + 1) }); return used;
+        var revision = checked(current.Revision + 1);
+        doc.Set("promotions", current with { Offers = next, Revision = revision });
+        RecordChange(doc, prior, used ? prior with { Enabled = false } : null, used ? "Archived" : "Removed", revision);
+        return used;
     });
+    private static void RecordChange(PosDocument doc, Promotion? before, Promotion? after, string action, long revision)
+    {
+        var history = doc.Get("promotion-audit-v1", () => Array.Empty<PromotionChange>());
+        doc.Set("promotion-audit-v1", history.Append(new PromotionChange(Guid.NewGuid(), (after ?? before)!.Id,
+            action, LocalPosStore.CurrentOperator, DateTimeOffset.UtcNow, revision, before, after)).ToArray());
+    }
+    internal static PromotionChange[] History(Guid offerId)
+    {
+        OperationAccess.Require(Permission.Offers);
+        return LocalPosStore.Read("promotion-audit-v1", () => Array.Empty<PromotionChange>()).Where(a => a.OfferId == offerId).ToArray();
+    }
     private sealed record Snapshot(ProductCatalog Products, PromotionCatalog Promotions, CustomerData Customers, PromotionRedemption[] Usage, PromotionIdentity[] Identities);
     private static Snapshot? cache; private static string? stamp;
     private static Snapshot SnapshotFrom(PosDocument doc) => new(doc.Get("products", () => new ProductCatalog([], [])), From(doc),
         doc.Get("customers", () => new CustomerData([], [], 100, 1249)), doc.Get("promotion-redemptions", () => Array.Empty<PromotionRedemption>()),
         doc.Get("promotion-identities", () => Array.Empty<PromotionIdentity>()));
-    private static PromotionContext Context(Snapshot s, Guid? customer, string payment, string[] coupons) => new()
+    private static PromotionContext Context(Snapshot s, Guid? customer, string payment, string[] coupons)
     {
+        if (customer.HasValue && !s.Customers.Customers.Any(c => c.Id == customer && c.Active))
+            throw new InvalidOperationException("Select an active customer before applying offers.");
+        return new()
+        {
         CustomerId = customer, Payment = payment, Coupons = coupons.Select(PricingEngine.NormalizeCoupon).Distinct().ToArray(),
-        LoyaltyMember = customer.HasValue && s.Customers.LoyaltyEnabled && s.Customers.Customers.Any(c => c.Id == customer && c.Active),
+        LoyaltyMember = customer.HasValue && s.Customers.LoyaltyEnabled,
         FirstPurchase = customer.HasValue && !s.Customers.Purchases.Any(p => p.CustomerId == customer),
         Birthday = s.Identities.FirstOrDefault(i => i.CustomerId == customer)?.Birthday, Redemptions = s.Usage
         // No payment provider exists: generic Card is deliberately never treated as verified bank evidence.
-    };
+        };
+    }
     private static readonly object cacheLock = new();
     private static Snapshot Cached()
     {
