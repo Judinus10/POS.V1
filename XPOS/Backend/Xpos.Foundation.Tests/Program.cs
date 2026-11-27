@@ -1,3 +1,4 @@
+using Xpos.Application.Finance;
 using Xpos.Application.Checkout;
 using Xpos.Application.Settings;
 using Xpos.Application.Security;
@@ -150,6 +151,9 @@ try
     var storeCustomer=new CustomerStore(); var tax=PaymentRules.Tax(checkoutPrefs,quote.Total);
     int Sell(decimal cash)=>storeCustomer.CompleteSale(null,quote.Total,"Rice",1,[new(legacyProduct.Id,1m)],saleId,true,"Mixed",quote,cash,paymentParts,tax,heldId,cart.Version);
     Denied(()=>Sell(49m)); Check(HeldBillStore.Read("owner").Length==1,"Failed tender removed held bill");
+    checkoutPrefs.Values["active_drawer"]="true"; checkoutSettings.Save(checkoutPrefs);
+    Denied(()=>Sell(60m)); Check(HeldBillStore.Read("owner").Length==1,"Drawer enforcement consumed held bill");
+    var drawer9=DrawerService.Open(1000m); Denied(()=>DrawerService.Open(10m));
     var number=Sell(60m); Check(Sell(60m)==number,"Idempotent receipt retry failed");
     Denied(()=>Sell(70m)); Check(HeldBillStore.Read("owner").Length==0,"Completed bill not consumed");
     var recorded=PromotionStore.Receipts().Single(r=>r.OperationId==saleId);
@@ -278,7 +282,29 @@ try
     var afterCancel=SalesManagementStore.Read();
     Check(afterCancel.Status(cancelSale)=="Fully Returned"&&!afterCancel.IsVoided(cancelSale)&&afterCancel.Refunded(cancelSale.OperationId)==cancelSale.Pricing.Total,"Cancellation erased original sale or failed to refund");
     Check(cancelled.ApprovedBy=="owner"&&InventoryCatalog.Read().Products.Single().Stock==2.75m,"Cancellation approval/restock missing");
+    var state9=DrawerService.Read();
+    Check(state9.Movements.Count(m=>m.Id==saleId)==1&&state9.Movements.Single(m=>m.Id==saleId).Amount==50m,"Cash portion not recorded exactly once");
+    Check(!state9.Movements.Any(m=>m.Id==invalidSale),"Failed stock sale changed drawer");
+    Check(state9.Movements.Single(m=>m.Id==settle8).Amount==-50m,"Mixed refund cash portion incorrect");
+    Check(!state9.Movements.Any(m=>m.Id==operation8),"Pending refund changed drawer before settlement");
+    var movement9=Guid.NewGuid();
+    DrawerService.Movement(drawer9.Id,movement9,"Cash In",100m,"Float");
+    DrawerService.Movement(drawer9.Id,movement9,"Cash In",100m,"Float");
+    DrawerService.Movement(drawer9.Id,Guid.NewGuid(),"Expense",25m,"Delivery");
+    DrawerService.Movement(drawer9.Id,Guid.NewGuid(),"Cash Out",75m,"Deposit");
+    Denied(()=>DrawerService.Movement(drawer9.Id,Guid.NewGuid(),"Cash Out",999999m,"Excess"));
+    var closeState9=DrawerService.Read();var open9=closeState9.Active!;var total9=closeState9.Totals(open9);
+    Check(total9.Expected==1000m && total9.Sales==185.22m && total9.Refunds==185.22m,"Drawer reconciliation incorrect");
+    Denied(()=>DrawerService.Close(open9.Id,open9.Revision-1,1000m,""));
+    Denied(()=>DrawerService.Close(open9.Id,open9.Revision,990m,""));
+    var closed9=DrawerService.Close(open9.Id,open9.Revision,990m,"Shortage");
+    Check(closed9.ExpectedAtClose==1000m&&closed9.Counted==990m&&closed9.ClosedBy=="owner","Closing snapshot incorrect");
+    Denied(()=>DrawerService.Movement(drawer9.Id,Guid.NewGuid(),"Cash In",10m,"Closed"));
+    var persisted9=new SqlitePosStore(inventoryFolder).Read(DrawerService.From);
+    Check(persisted9.Active==null&&persisted9.Sessions.Single().Counted==990m,"Drawer closing not durable");
     reopenedAuth.SignOut();Denied(()=>SalesManagementStore.Process(request8,refundAccess));
+    Denied(()=>DrawerService.Open(100m));
+    Console.WriteLine("Phase 9 drawer checks passed.");
     Console.WriteLine("Phase 8 returns and refund checks passed.");
 
 

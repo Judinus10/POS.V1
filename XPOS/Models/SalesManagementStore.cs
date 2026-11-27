@@ -69,6 +69,7 @@ internal static class SalesManagementStore
             var record=new SaleReturn(id,request.OperationId,sale.OperationId,sale.Number,reference,at,access.Operator,sale.BranchId,lines,request.Reason.Trim(),request.Note.Trim(),method,request.Handling,request.Reference.Trim(),access.Operator,fingerprint){Allocations=allocations};
             var payments=data.Payments;
             if(returnedAmount>0&&request.Handling!=RefundHandling.Pending)payments=[..payments,new RefundPayment(Guid.NewGuid(),id,at,method,returnedAmount,request.Reference.Trim(),access.Operator,sale.BranchId,request.OperationId){Allocations=allocations}];
+            if(returnedAmount>0&&request.Handling!=RefundHandling.Pending) Xpos.Application.Finance.DrawerService.RecordCash(d,request.OperationId,"Cash Refund",allocations.Where(p=>p.Method=="Cash").Sum(p=>p.Amount),"Cash refund "+reference);
             ReversePoints(d,state,sale,record);
             d.Set("sales-management",data with{Returns=[..data.Returns,record],Payments=payments,NextReturn=checked(data.NextReturn+1),Revision=checked(data.Revision+1)});return record;
         });
@@ -103,6 +104,7 @@ internal static class SalesManagementStore
             if(operation==Guid.Empty||state.Receipts.Any(s=>s.OperationId==operation)||data.Payments.Any(p=>p.OperationId==operation)||data.Returns.Any(r=>r.OperationId==operation))throw new InvalidOperationException("Use a new refund operation identifier.");
             if(returned.Handling!=RefundHandling.Pending||!externallyConfirmed||string.IsNullOrWhiteSpace(reference)||reference.Length>100||returned.Amount<=0)throw new InvalidOperationException("Confirm the externally completed refund and enter a reference.");
             var paid=new RefundPayment(Guid.NewGuid(),returnId,TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,PromotionStore.Zone(d.Get("promotions",PromotionStore.Empty))),returned.RefundMethod,returned.Amount,reference.Trim(),access.Operator,returned.BranchId,operation){Allocations=returned.Allocations};
+            Xpos.Application.Finance.DrawerService.RecordCash(d,operation,"Cash Refund",paid.CashAmount(),"Cash refund "+returned.Reference);
             d.Set("sales-management",data with{Payments=[..data.Payments,paid],Revision=checked(data.Revision+1)});return paid;
         });Changed?.Invoke();return payment;
     }

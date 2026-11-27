@@ -126,6 +126,9 @@ public sealed partial class FinanceView
         closeHeading.Children.Add(closingTitle);
         closeHeader.Children.Add(closeHeading);
         closing.Children.Add(closeHeader);
+        var reconciliation=FinanceButton("Daily Reconciliation", ShowReconciliation, ClipboardGlyph);
+        reconciliation.Margin=new Thickness(0,8,0,0);
+        closing.Children.Add(reconciliation);
         closing.Children.Add(new Border
         {
             BorderBrush = BorderColor, BorderThickness = new Thickness(0, 0, 0, 1),
@@ -135,7 +138,7 @@ public sealed partial class FinanceView
         var infoIcon = Icon(Info, 18, Paint("#184CCE"));
         infoIcon.Margin = new Thickness(0, 0, 11, 0);
         guidance.Children.Add(infoIcon);
-        var directions = Text("Expected Cash = Opening + Cash Sales + Cash In − Cash Out\nDifference = Counted Cash − Expected Cash", 13);
+        var directions = Text("Expected Cash = Opening + Cash Sales + Cash In − Cash Out − Refunds − Expenses\nDifference = Counted Cash − Expected Cash", 13);
         directions.TextWrapping = TextWrapping.Wrap;
         guidance.Children.Add(directions);
         closing.Children.Add(new Border
@@ -154,8 +157,8 @@ public sealed partial class FinanceView
     private Grid BuildDateField()
     {
         var field = new Grid { Width = 178, Height = 41 };
-        var caption = Text(PreviewDay.ToString("dd MMM yyyy", CultureInfo.InvariantCulture), 14, true);
-        var calendar = new System.Windows.Controls.Calendar { SelectedDate = PreviewDay, DisplayDate = PreviewDay };
+        var caption = dateCaption = Text(date.ToString("dd MMM yyyy", CultureInfo.InvariantCulture), 14, true);
+        var calendar = dateCalendar = new System.Windows.Controls.Calendar { SelectedDate = date, DisplayDate = date };
         var control = FinanceButton("", () => { }, CalendarGlyph);
         var content = new StackPanel { Orientation = Orientation.Horizontal };
         var icon = Icon(CalendarGlyph, 18, Green);
@@ -171,7 +174,7 @@ public sealed partial class FinanceView
         popup.Opened += (_, _) => calendar.Focus();
         calendar.SelectedDatesChanged += (_, _) =>
         {
-            if (calendar.SelectedDate is not DateTime value)
+            if (updatingDate || calendar.SelectedDate is not DateTime value)
                 return;
             caption.Text = value.ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
             ChooseDate(value);
@@ -191,14 +194,14 @@ public sealed partial class FinanceView
             ("Opening Cash", totals.Opening, Wallet, "#EFF9E8", "#146500"),
             ("Cash Sales", totals.Sales, DashboardIcons.Cart, "#EAF2FD", "#184CCE"),
             ("Cash In", totals.In, Transfer, "#FCF6E3", "#A96300"),
-            ("Cash Out / Expenses", totals.Out, Up, "#FDEDEF", "#A91D24")
+            ("Cash Paid Out", totals.Out, Up, "#FDEDEF", "#A91D24")
         };
         for (var index = 0; index < metrics.Length; index++)
         {
             var (title, amount, glyph, background, accent) = metrics[index];
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             stack.Children.Add(Text(title, 14));
-            stack.Children.Add(Text(actualLedger!=null&&index==0?"Not recorded":Money(amount), 21, true));
+            stack.Children.Add(Text(!preview&&SelectedSession==null&&index==0?"Not recorded":Money(amount), 21, true));
             var card = new DockPanel();
             var tint = Paint(accent);
             tint.Opacity = .06;
@@ -244,7 +247,7 @@ public sealed partial class FinanceView
         }
 
         rows.Children.Clear();
-        var day = LedgerEntries().Where(item => item.At.Date == date).OrderBy(item => item.At).ToArray();
+        var day = LedgerEntries().Where(item => SelectedSession!=null || item.At.Date == date).OrderBy(item => item.At).ToArray();
         var visible = 0;
         for (var index = 0; index < day.Length; index++)
         {
@@ -283,11 +286,11 @@ public sealed partial class FinanceView
     private void RenderSummary(Drawer totals)
     {
         summary.Children.Clear();
-        AddSummary("Opening Cash", actualLedger==null?Money(totals.Opening):"Not recorded");
-        AddSummary("Cash Sales (Today)", Money(totals.Sales));
+        AddSummary("Opening Cash", SelectedSession!=null||preview&&date==PreviewDay?Money(totals.Opening):"Not recorded");
+        AddSummary("Cash Sales", Money(totals.Sales));
         AddSummary("Cash In (Added)", SignedMoney(totals.In), Green);
-        AddSummary("Cash Out / Expenses", SignedMoney(-totals.Out), Red);
-        AddSummary(actualLedger==null?"Expected Cash":"Net cash (excludes opening)", Money(totals.Expected), Green, true);
+        AddSummary("Cash Paid Out (incl. refunds)", SignedMoney(-totals.Out), Red);
+        AddSummary(SelectedSession!=null||preview&&date==PreviewDay?"Expected Cash":"Net cash (excludes opening)", Money(totals.Expected), Green, true);
     }
 
     private void AddSummary(string title, string amount, Brush? color = null, bool highlighted = false)

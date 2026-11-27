@@ -32,6 +32,7 @@ public static class PreferenceRules
         "owner", "website", "business_reg", "timezone", "date_format", "time_format",
         "scan_auto_add", "scan_increment", "scan_unknown_beep", "focus_search", "checkout_images", "hold_bill", "whole_bill_discount", "discount_default", "discount_max", "confirm_clear", "confirm_remove", "default_payment", "returns_enabled", "return_days",
         "stock_tracking", "low_stock", "deduct_stock", "restore_stock", "unit", "categories", "pay_cash", "pay_card", "pay_other", "split_payments", "inclusive_tax_enabled", "tax_rate", "tax_name", "receipt_tax",
+        "active_drawer", "difference_reason", "cash_tolerance",
         "receipt_shop", "receipt_logo", "receipt_address", "receipt_phone", "receipt_email", "receipt_reg", "receipt_cashier", "receipt_customer", "receipt_item_discount", "receipt_bill_discount", "receipt_payment", "receipt_change", "receipt_paper", "receipt_font", "receipt_copies", "receipt_duplicate", "receipt_header", "receipt_footer", "receipt_policy", "receipt_thanks", "scanner_beep"
     };
     public static string Get(this PosPreferences p, string key, string fallback = "") => p.Values.TryGetValue(key, out var value) ? value : fallback;
@@ -49,9 +50,10 @@ public static class PreferenceRules
     {
         if (p.Values == null || string.IsNullOrWhiteSpace(p.Name) || p.Name.Length > 200) throw new InvalidOperationException("Enter a shop name (maximum 200 characters).");
         if (p.Values.Count > 300 || p.Values.Any(x => x.Value == null || x.Value.Length > 10000)) throw new InvalidOperationException("Settings exceed allowed size.");
-        foreach (var key in ActiveKeys.Where(k => k.StartsWith("pay_") || k.StartsWith("scan_") || k.StartsWith("confirm_") || k is "focus_search" or "checkout_images" or "hold_bill" or "whole_bill_discount" or "returns_enabled" or "stock_tracking" or "deduct_stock" or "restore_stock" or "scanner_beep" or "split_payments" or "inclusive_tax_enabled" || k.StartsWith("receipt_") && k is not ("receipt_paper" or "receipt_font" or "receipt_copies" or "receipt_header" or "receipt_footer" or "receipt_policy" or "receipt_thanks")))
+        foreach (var key in ActiveKeys.Where(k => k.StartsWith("pay_") || k.StartsWith("scan_") || k.StartsWith("confirm_") || k is "active_drawer" or "difference_reason" or "focus_search" or "checkout_images" or "hold_bill" or "whole_bill_discount" or "returns_enabled" or "stock_tracking" or "deduct_stock" or "restore_stock" or "scanner_beep" or "split_payments" or "inclusive_tax_enabled" || k.StartsWith("receipt_") && k is not ("receipt_paper" or "receipt_font" or "receipt_copies" or "receipt_header" or "receipt_footer" or "receipt_policy" or "receipt_thanks")))
             if (p.Values.TryGetValue(key, out var text) && !bool.TryParse(text, out _)) throw new InvalidOperationException("Invalid toggle: " + key);
         if(p.Enabled("inclusive_tax_enabled")) { Range("tax_rate",0,100,0); if (string.IsNullOrWhiteSpace(p.Get("tax_name","VAT")) || p.Get("tax_name","VAT").Length>40) throw new InvalidOperationException("Enter a tax name up to 40 characters."); }
+        Range("cash_tolerance",0,999999999.99m,0); if(decimal.Round(p.Number("cash_tolerance",0),2)!=p.Number("cash_tolerance",0)) throw new InvalidOperationException("Cash tolerance allows up to two decimal places.");
         Range("discount_max",0,100,20); Range("low_stock",0,1000000,5,true); Range("return_days",0,3650,7,true); Range("receipt_font",8,24,12,true); Range("receipt_copies",1,5,1,true);
         Choice("timezone","Asia/Colombo","UTC"); Choice("date_format","dd/MM/yyyy","yyyy-MM-dd","MM/dd/yyyy"); Choice("time_format","24-hour","12-hour"); Choice("receipt_paper","80 mm","58 mm"); Choice("discount_default","Percentage","Fixed amount"); Choice("unit","Piece","Pack","Box","Bottle","Kilogram","Gram","Litre","Millilitre"); Choice("default_payment","Cash","Card","Other");
         _ = p.Zone(); _ = p.DefaultPayment();

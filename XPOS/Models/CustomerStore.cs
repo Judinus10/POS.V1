@@ -128,6 +128,7 @@ public sealed partial class CustomerStore
             }
             var receipt = current.NextReceipt;
             if(receipt<=0 || document.Get("receipts",()=>Array.Empty<CompletedReceipt>()).Any(r=>r.Number==receipt)) throw new InvalidOperationException("Receipt sequence conflict. Restore a consistent database.");
+            Xpos.Application.Finance.DrawerService.RecordCash(document,operation,"Sales",PaymentRules.Cash(tender),$"Sale RCP-{receipt:D6}");
             var purchases = current.Purchases;
             var loyalty = current.LoyaltyHistory;
             int? earnedSnapshot=null; long? balanceSnapshot=null;
