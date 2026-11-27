@@ -26,7 +26,7 @@ public partial class CheckoutView
         scanButton.Height = 35;
         scanButton.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(scanButton, "Focus barcode input");
-        scanButton.ToolTip = "Ready for USB scanner: scan a barcode, then Enter";
+        scanButton.ToolTip = "Focus input for keyboard-wedge scanner. Enter submits; Tab submits only when configured.";
         DockPanel.SetDock(scanButton, Dock.Right);
         searchRow.Children.Add(scanButton);
         Field(search, "Scan barcode or search product");
@@ -37,9 +37,9 @@ public partial class CheckoutView
         search.Background = Brushes.Transparent;
         search.BorderThickness = new Thickness(0);
         search.TextChanged += (_, _) => RefreshProducts();
-        search.KeyDown += (_, e) =>
+        search.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != Key.Enter || e.Handled)
+            if (e.Handled || (e.Key != Key.Enter && (e.Key != Key.Tab || Keyboard.Modifiers != ModifierKeys.None || search.Text.Trim().Length == 0 || App.Settings.Read().Get("scanner_suffix","Enter") != "Tab")))
                 return;
             e.Handled = true;
             if (!e.IsRepeat)

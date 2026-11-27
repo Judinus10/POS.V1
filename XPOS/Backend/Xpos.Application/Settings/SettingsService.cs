@@ -24,7 +24,7 @@ public sealed class SettingsService(IPosStore store)
         OperationAccess.Require(Permission.Settings);
         value = Normalize(value);
         PreferenceRules.Validate(value);
-        store.Update(d => { d.Set(Section, value); var offers=d.Get("promotions", () => new PromotionCatalog([], value.Zone().Id)); if (!d.Contains("promotions") || offers.TimeZoneId != value.Zone().Id) d.Set("promotions", offers with { TimeZoneId=value.Zone().Id, Revision=checked(offers.Revision+1) }); return true; });
+        store.Update(d => { if(value.Enabled("escpos_drawer_auto") && !Xpos.Application.Hardware.HardwareJobs.DrawerTestConfirmed(d,value.Printer)) throw new InvalidOperationException("Confirm a successful physical drawer test for the selected printer before enabling automatic opening."); d.Set(Section, value); var offers=d.Get("promotions", () => new PromotionCatalog([], value.Zone().Id)); if (!d.Contains("promotions") || offers.TimeZoneId != value.Zone().Id) d.Set("promotions", offers with { TimeZoneId=value.Zone().Id, Revision=checked(offers.Revision+1) }); return true; });
     }
     public static PosPreferences Normalize(PosPreferences value)
     {

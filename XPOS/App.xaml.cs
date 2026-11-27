@@ -33,6 +33,7 @@ public partial class App : Application
             services = registrations.BuildServiceProvider();
             LocalPosStore.Configure(services.GetRequiredService<IPosStore>(), () => Auth.Current?.Username ?? throw new InvalidOperationException("Sign in first."));
             OperationAccess.Configure(() => Auth.Current);
+            Xpos.Application.Hardware.HardwareJobs.RecoverInterrupted();
             _ = Auth;
             DispatcherUnhandledException += (_, args) => LogFailure("UI", args.Exception);
             AppDomain.CurrentDomain.UnhandledException += (_, args) => LogFailure("Runtime", args.ExceptionObject as Exception);

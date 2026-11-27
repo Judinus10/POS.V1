@@ -19,21 +19,21 @@ public sealed partial class SalesView
         if(sale.TaxRate>0&&p.Enabled("receipt_tax",true))lines.Add($"{sale.TaxName} ({sale.TaxRate:0.##}% included): {Money(sale.Tax)}");
         if(p.Enabled("receipt_change",true)&&sale.CashReceived.HasValue)lines.Add("Cash Received: "+Money(sale.CashReceived.Value)+" · Change: "+Money(sale.ChangeGiven??0));
         if(p.Enabled("receipt_loyalty")&&sale.LoyaltyPointsEarned.HasValue)lines.Add($"Points earned: {sale.LoyaltyPointsEarned:N0} · Balance at sale: {sale.LoyaltyBalanceAfter:N0}");
-        lines.Add("Returns processed later: "+Money(ledger.Refunded(sale.OperationId)));lines.Add("Pending refunds: "+Money(ledger.Pending(sale.OperationId)));lines.AddRange(ReceiptPreferences.Footer(p)); PrintText(sale.Code+" Copy",lines);
+        lines.Add("Returns processed later: "+Money(ledger.Refunded(sale.OperationId)));lines.Add("Pending refunds: "+Money(ledger.Pending(sale.OperationId)));lines.AddRange(ReceiptPreferences.Footer(p)); PrintText(sale.Code+" Copy",lines,"Receipt copy");
     }
     private void PrintReturn(SaleReturn returned)
     {
         var prefs=App.Settings.Read(); var paid=ledger.Management.Payments.FirstOrDefault(p=>p.ReturnId==returned.Id);PrintText(returned.Reference,ReceiptPreferences.Header(prefs).Concat(new[]{previewMode?"PREVIEW RETURN RECEIPT":"RETURN RECEIPT",returned.Reference,$"Original: RCP-{returned.SaleNumber:D6}",returned.At.ToString("dd MMM yyyy, HH:mm"),"Operator: "+returned.Operator})
             .Concat(returned.Lines.Select(l=>$"{l.Quantity:0.###} {l.Unit} × {l.Name} · {Money(l.Amount)} · {l.Disposition}"))
             .Concat(["Return Amount: "+Money(returned.Amount),"Method: "+returned.RefundMethod,paid==null&&returned.Amount>0?"REFUND PENDING":returned.Amount==0?"NO REFUND DUE":"REFUND PROCESSED",returned.Reason,returned.Note])
-            .Concat((paid?.Tender??returned.Tender).Select(p=>p.Method+": "+Money(p.Amount))).Concat(paid==null?Array.Empty<string>():["Settlement reference: "+paid.Reference]).Concat(ReceiptPreferences.Footer(prefs)));
+            .Concat((paid?.Tender??returned.Tender).Select(p=>p.Method+": "+Money(p.Amount))).Concat(paid==null?Array.Empty<string>():["Settlement reference: "+paid.Reference]).Concat(ReceiptPreferences.Footer(prefs)),"Return receipt");
     }
-    private void PrintText(string title,IEnumerable<string> lines)
+    private void PrintText(string title,IEnumerable<string> lines,string kind)
     {
         bool previous=modalOpen;modalOpen=true;
         try
         {
-            ReceiptPrintJob.Print(App.Settings.Read(),title,lines);
+            ReceiptPrintJob.Print(App.Settings.Read(),title,lines,kind,!previewMode);
         }
         catch(Exception error){Ui.Notice("Could not print: "+error.Message);}
         finally{modalOpen=previous;}

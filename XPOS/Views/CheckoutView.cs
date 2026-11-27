@@ -339,6 +339,13 @@ public partial class CheckoutView : UserControl
             resumedBill=null;
             try { Clear(); LoadHeldBills(); ApplyPaymentSettings(); RefreshInventoryContext(); RefreshProducts(); search.Focus(); }
             catch(Exception error) { Ui.Notice($"Sale RCP-{number:D6} was saved, but checkout refresh failed: {error.Message}. Reopen Checkout."); }
+            // Hardware is a post-commit side effect, never part of the sale transaction.
+            try
+            {
+                if (prefs.Enabled("escpos_drawer_auto") && PaymentRules.Cash(tender)>0 && Xpos.Application.Finance.DrawerService.Read().Active!=null)
+                    WindowsHardware.PulseDrawer(prefs,"Sale drawer",completedOperation.ToString("D"));
+            }
+            catch(Exception error) { Ui.Notice($"Sale RCP-{number:D6} is saved. Drawer command could not be confirmed: {error.Message}. Check the physical drawer and Windows queue; do not repeat the sale."); }
             OfferReceipt(completedOperation,number);
         }
         finally

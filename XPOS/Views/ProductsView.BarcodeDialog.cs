@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using Xpos.UI.Models;
 using System.Windows;
 using System.Windows.Controls;
@@ -20,7 +21,9 @@ public partial class ProductsView
 
     private void OpenBarcodeDialog(ProductRecord[] selected)
     {
-        var saved = LocalPosStore.Read("barcodeLabels", () => new BarcodeLabelSettings());
+        var prefs = App.Settings.Read();
+        var saved = LabelDefaults(prefs, LocalPosStore.Read("barcodeLabels", () => new BarcodeLabelSettings()));
+        var defaultQuantity = prefs.Number("label_quantity",1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var window = new Window { Title = "Barcode Label Printing", Owner = Window.GetWindow(this), Width = Math.Min(900, SystemParameters.WorkArea.Width - 30),
             Height = Math.Min(780, SystemParameters.WorkArea.Height - 30), WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = Paint("#FAFBFC"), FontFamily = FontFamily };
@@ -34,7 +37,7 @@ public partial class ProductsView
         var message = Text("One label per printer page. Load adhesive label media before printing.", 13);
         message.TextWrapping = TextWrapping.Wrap; body.Children.Add(message);
         var quantities = new List<(ProductRecord Product, TextBox Quantity)>();
-        var same = new TextBox { Text = "1", Width = 65, VerticalContentAlignment = VerticalAlignment.Center };
+        var same = new TextBox { Text = defaultQuantity, Width = 65, VerticalContentAlignment = VerticalAlignment.Center };
         var apply = new WrapPanel { Margin = new Thickness(0, 10, 0, 10) };
         apply.Children.Add(Text("Quantity for all", 14)); apply.Children.Add(same);
         apply.Children.Add(ActionButton("Apply", () => { foreach (var item in quantities) item.Quantity.Text = same.Text; }));
@@ -44,7 +47,7 @@ public partial class ProductsView
         foreach (var product in selected)
         {
             var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
-            var quantity = new TextBox { Text = "1", Width = 65, MinHeight = 40, VerticalContentAlignment = VerticalAlignment.Center };
+            var quantity = new TextBox { Text = defaultQuantity, Width = 65, MinHeight = 40, VerticalContentAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(quantity, Dock.Right); row.Children.Add(quantity);
             var label = Text(product.Name + "  ·  " + product.Barcode, 13); label.TextWrapping = TextWrapping.Wrap;
             row.Children.Add(label); productRows.Children.Add(row); quantities.Add((product, quantity));
@@ -156,7 +159,7 @@ public partial class ProductsView
             {
                 var options = Options();
                 LocalPosStore.Update(d => { d.Set("barcodeLabels", options); return true; });
-                feedback.Text = "Label printing preferences saved.";
+                feedback.Text = "Label preferences saved. Hardware settings take priority for default printer and dimensions.";
             }
             catch (Exception error) { feedback.Text = error.Message; }
         });
@@ -175,7 +178,7 @@ public partial class ProductsView
                 foreach (var item in items) CreateBarcodeLabel(item.Product, options);
                 LocalPosStore.Update(d => { d.Set("barcodeLabels", options); return true; });
                 feedback.Text = "Submitting labels to Windows…";
-                await QueueBarcodeJob(items, options);
+                await SubmitLabels(items, options,"Labels");
                 feedback.Text = "Windows accepted the print job. Check the printer for output.";
                 print.IsEnabled = false;
                 // Deliberate repeat printing requires a fresh dialog after successful submission.

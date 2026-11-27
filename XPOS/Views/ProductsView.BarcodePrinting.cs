@@ -1,3 +1,4 @@
+using Xpos.Application.Settings;
 using Xpos.UI.Models;
 using System.Printing;
 using System.Threading;
@@ -41,11 +42,27 @@ public partial class ProductsView
         return true;
     }
 
-    private static string[] LabelPrinters()
+    private static string[] LabelPrinters() => WindowsHardware.Printers();
+
+    internal static async System.Threading.Tasks.Task TestLabel(Xpos.Application.Settings.PosPreferences prefs)
     {
-        using var server = new LocalPrintServer();
-        using var queues = server.GetPrintQueues(new[] { EnumeratedPrintQueueTypes.Local, EnumeratedPrintQueueTypes.Connections });
-        return queues.Select(q => q.FullName).Distinct().Order().ToArray();
+        var options = LabelDefaults(prefs, new BarcodeLabelSettings());
+        if (string.IsNullOrWhiteSpace(options.Printer)) throw new InvalidOperationException("Save a default label printer first.");
+        var test = new ProductRecord("XPOS TEST LABEL", "XPOS-TEST", "TEST", "Test", "Piece", 0, 0, 0, true);
+        await SubmitLabels([(test,1)],options,"Test label");
+    }
+    private static BarcodeLabelSettings LabelDefaults(Xpos.Application.Settings.PosPreferences prefs, BarcodeLabelSettings saved) => saved with
+    {
+        Printer = string.IsNullOrWhiteSpace(prefs.Get("label_printer")) ? saved.Printer : prefs.Get("label_printer"),
+        Width = (double)prefs.Number("label_width", (decimal)saved.Width),
+        Height = (double)prefs.Number("label_height", (decimal)saved.Height)
+    };
+    private static async System.Threading.Tasks.Task SubmitLabels((ProductRecord Product, int Quantity)[] items, BarcodeLabelSettings options,string kind)
+    {
+        var job=Xpos.Application.Hardware.HardwareJobs.Begin(kind,"Label batch "+Guid.NewGuid().ToString("N"),options.Printer,items.Sum(i=>i.Quantity))!;
+        try { await QueueBarcodeJob(items,options); }
+        catch { try { Xpos.Application.Hardware.HardwareJobs.Finish(job.Id,false); } catch { } throw; }
+        Xpos.Application.Hardware.HardwareJobs.Finish(job.Id,true);
     }
 
     private static System.Threading.Tasks.Task QueueBarcodeJob((ProductRecord Product, int Quantity)[] items, BarcodeLabelSettings options)
@@ -57,8 +74,7 @@ public partial class ProductsView
             {
                 using var server = new LocalPrintServer();
                 using var queue = new PrintQueue(server, options.Printer);
-                queue.Refresh();
-                if (queue.IsOffline || queue.IsNotAvailable) throw new InvalidOperationException("The selected printer is unavailable.");
+                WindowsHardware.Check(queue);
                 var ticket = queue.UserPrintTicket ?? queue.DefaultPrintTicket ?? new PrintTicket();
                 ticket.CopyCount = 1;
                 ticket.PageOrientation = PageOrientation.Portrait;

@@ -307,14 +307,18 @@ public sealed partial class SettingsView
             var dialog = new PrintDialog();
             if (dialog.ShowDialog() != true || dialog.PrintQueue is null)
                 return;
+            if (!string.Equals(draft.Printer,dialog.PrintQueue.FullName,StringComparison.OrdinalIgnoreCase)) { draft.Values["escpos_drawer_enabled"]="false";draft.Values["escpos_drawer_auto"]="false"; }
             draft = draft with { Printer = dialog.PrintQueue.FullName };
             name.Text = draft.Printer;
+            DisplaySection();
         }, DashboardIcons.Printer);
         button.HorizontalAlignment = HorizontalAlignment.Left;
         button.Margin = new Thickness(0, 11, 0, 0);
         body.Children.Add(button);
         page.Children.Add(Card(body, 16));
         page.Children.Add(ConfigPage(7));
+        page.Children.Add(HardwareDiagnostics());
+        page.Children.Add(HardwareHistory());
         return page;
     }
 

@@ -76,7 +76,7 @@ public partial class CheckoutView
             if(prefs.Enabled("receipt_change",true)&&sale.CashReceived.HasValue)lines.Add("Cash received: "+Money(sale.CashReceived.Value)+" · Change: "+Money(sale.ChangeGiven??0));
             if(prefs.Enabled("receipt_loyalty")&&sale.LoyaltyPointsEarned.HasValue)lines.Add($"Points earned: {sale.LoyaltyPointsEarned:N0} · Balance at sale: {sale.LoyaltyBalanceAfter:N0}");
             lines.AddRange(ReceiptPreferences.Footer(prefs));
-            ReceiptPrintJob.Print(prefs,sale.Code,lines);
+            ReceiptPrintJob.Print(prefs,sale.Code,lines,"Sale receipt");
         }
         catch(Exception error){Ui.Notice($"Sale RCP-{number:D6} is saved. Receipt could not be printed: {error.Message}. Reprint from Sales History.");}
     }

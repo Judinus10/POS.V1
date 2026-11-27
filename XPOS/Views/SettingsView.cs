@@ -63,7 +63,7 @@ public sealed partial class SettingsView : UserControl
                 var value = draft.Values.GetValueOrDefault(item.Key, item.Default);
                 void Set(string updated) { draft.Values[item.Key] = updated; refreshReceiptPreview?.Invoke(); }
                 FrameworkElement control = item.Kind == "toggle" ? Toggle(item.Label, value == "true", enabled => Set(enabled ? "true" : "false")) : item.Kind == "choice" ? Preference(item.Label, Choice(value, item.Options!, Set), 1) : Field(item.Label, value, Set, item.Kind == "multiline");
-                if (!PreferenceRules.ActiveKeys.Contains(item.Key)) { control.IsEnabled = false; control.ToolTip = "Not connected to the backend in Phase 3"; fields.Children.Add(Label("Not available yet · " + item.Label, 11, color: Paint("#626975"))); }
+                if (!PreferenceRules.ActiveKeys.Contains(item.Key)) { control.IsEnabled = false; control.ToolTip = "Not connected to the backend yet"; fields.Children.Add(Label("Not available yet · " + item.Label, 11, color: Paint("#626975"))); }
                 fields.Children.Add(control);
             }
             var card = Card(fields, 16);
@@ -109,6 +109,7 @@ public sealed partial class SettingsView : UserControl
         }
         else
         {
+            if (section == 7) { draft = draft with { Printer = "System default" }; draft.Values["escpos_drawer_auto"] = "false"; }
             foreach (var item in SettingDefinitions.Pages[section].Groups.SelectMany(group => group.Items)) draft.Values[item.Key] = item.Default;
         }
         DisplaySection();
