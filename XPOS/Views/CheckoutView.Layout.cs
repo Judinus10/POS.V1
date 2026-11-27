@@ -1,3 +1,4 @@
+using Xpos.Application.Checkout;
 using Xpos.Application.Settings;
 using Xpos.UI.Models;
 using System.Windows;
@@ -191,7 +192,7 @@ public partial class CheckoutView
         try { customerSnapshot = PromotionStore.CheckoutCustomers; } catch { customerSnapshot = customers.Data; }
         var selectedCustomer = customerSnapshot.Customers.FirstOrDefault(item => item.Id == customerId);
         var customerName = selectedCustomer is null ? "" : $"   |   {selectedCustomer.Name}";
-        receiptLabel.Text = $"Receipt: RCP-{customerSnapshot.NextReceipt:D6}   |   Cashier: Operator{customerName}";
+        receiptLabel.Text = $"Receipt: RCP-{customerSnapshot.NextReceipt:D6}   |   Cashier: {App.Auth.Current?.Username}{customerName}";
         if (customerButton is not null)
             customerButton.ToolTip = selectedCustomer?.Name ?? "Attach a customer to this bill";
         cartRows.Children.Clear();
@@ -279,7 +280,9 @@ public partial class CheckoutView
         AddTotal("Items", $"{groups.Length} {(groups.Length == 1 ? "product" : "products")} · {cart.Sum(l => l.Quantity):0.###} {(cart.Sum(l => l.Quantity) == 1 ? "unit" : "units")}");
         AddTotal("Subtotal", Money(subtotal));
         AddTotal("Discount", Money(subtotal - Total()));
-        AddTotal("Total", Money(Total()), true);
+        try { displayedTax=PaymentRules.Tax(App.Settings.Read(),Total()); } catch(Exception error) { displayedTax=new("",0,0); pricingError=error.Message; }
+        if(displayedTax.Rate>0)AddTotal(displayedTax.Name+" (included)",Money(displayedTax.Amount));
+        AddTotal("Total", pricingError==null?Money(Total()):"Unavailable", true);
         RefreshChange();
     }
 
@@ -314,12 +317,12 @@ public partial class CheckoutView
     private void ApplyPaymentSettings()
     {
         var prefs=App.Settings.Read();
-        foreach(var entry in payButtons) entry.Value.Visibility=prefs.PaymentAllowed(entry.Key)?Visibility.Visible:Visibility.Collapsed;
-        SelectPayment(cart.Count>0 && prefs.PaymentAllowed(payment)?payment:prefs.DefaultPayment());
+        foreach(var entry in payButtons) { var visible=PaymentMethodAllowed(prefs,entry.Key); entry.Value.Visibility=visible?Visibility.Visible:Visibility.Collapsed; if(paymentChoices!=null)paymentChoices.ColumnDefinitions[Grid.GetColumn(entry.Value)].Width=visible?new GridLength(1,GridUnitType.Star):new GridLength(0); }
+        SelectPayment(cart.Count>0 && PaymentMethodAllowed(prefs,payment)?payment:prefs.DefaultPayment());
     }
     private void SelectPayment(string method)
     {
-        if (!App.Settings.Read().PaymentAllowed(method)) { Ui.Notice("This payment method is disabled."); return; }
+        if (!PaymentMethodAllowed(App.Settings.Read(),method)) { Ui.Notice("This payment method is disabled."); return; }
         payment = method;
         cashValue.IsEnabled = method == "Cash";
         foreach (var (name, choice) in payButtons)

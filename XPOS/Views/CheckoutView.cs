@@ -1,3 +1,4 @@
+using Xpos.Application.Checkout;
 using Xpos.Application.Settings;
 using System.Globalization;
 using System.IO;
@@ -22,7 +23,7 @@ public partial class CheckoutView : UserControl
 {
     private record Tile(Product Product, string Pack, Rect Photo);
     private record Line(int Id, Product Product, decimal Quantity = 1);
-    private record SavedBill(IReadOnlyList<Line> Lines, IReadOnlyDictionary<int, decimal> Discounts, decimal BillDiscount, Guid? CustomerId, string[] Coupons);
+
 
     private static readonly Tile[] Tiles =
     [
@@ -38,7 +39,9 @@ public partial class CheckoutView : UserControl
 
     private readonly List<Line> cart = [];
     private readonly List<HeldBill> held = [];
-    private readonly Dictionary<Guid, SavedBill> saved = [];
+    private readonly Dictionary<Guid, HeldCart> saved = [];
+    private HeldCart? resumedBill;
+    private TaxSnapshot displayedTax = new("",0,0);
     private readonly Dictionary<int, decimal> discounts = [];
     private decimal billDiscount;
     private int nextLine;
@@ -53,7 +56,7 @@ public partial class CheckoutView : UserControl
     private int? selection;
 
     public IReadOnlyList<HeldBill> HeldBills => held;
-    internal bool HasPendingWork => cart.Count > 0 || held.Count > 0;
+    internal bool HasPendingWork => cart.Count > 0 && !sampleCart;
 
     public CheckoutView(bool includeDashboardSamples = false, CustomerStore? customers = null)
     {
@@ -79,10 +82,12 @@ public partial class CheckoutView : UserControl
             sampleCart = true;
         }
 
+        LoadHeldBills();
         BuildLayout();
         WatchPromotions();
         Loaded += (_, _) =>
         {
+            LoadHeldBills();
             RefreshInventoryContext();
             ApplyPaymentSettings();
             RefreshProducts();
@@ -179,52 +184,71 @@ public partial class CheckoutView : UserControl
         SelectQuantity(id, Math.Clamp(current + change, 1, 999));
     }
 
+    private void LoadHeldBills()
+    {
+        try
+        {
+            foreach(var id in saved.Keys) held.RemoveAll(b=>b.Id==id);
+            saved.Clear();
+            foreach(var state in HeldBillStore.Read(App.Auth.Current!.Username))
+            {
+                if(state.Id==resumedBill?.Id) continue;
+                saved[state.Id]=state;
+                held.Add(new(state.Id,state.HeldAt.LocalDateTime,state.Lines.Select(l=>new Product(l.Barcode,l.Name,l.Category,l.Price)).ToArray()) { SavedTotal=state.Total });
+            }
+            held.Sort((a,b)=>b.HeldAt.CompareTo(a.HeldAt));
+        }
+        catch(Exception error) { Ui.Notice("Held bills could not be loaded: "+error.Message); }
+    }
+
     private void Hold()
     {
         if (!App.Settings.Read().Enabled("hold_bill",true)) { Ui.Notice("Hold Bill is disabled."); return; }
-        if (cart.Count == 0)
-            return;
-        var id = Guid.NewGuid();
-        held.Add(new(id, DateTime.Now, cart.Select(item => item.Product).ToArray()) { SavedTotal = Total() });
-        saved[id] = new(cart.ToArray(), new Dictionary<int, decimal>(discounts), billDiscount, customerId, couponCodes.ToArray());
-        Clear();
+        if (cart.Count == 0 || sampleCart) return;
+        try
+        {
+            RefreshInventoryContext(); Refresh();
+            if(pricingError!=null) { Ui.Notice("Resolve the pricing error before holding this bill."); return; }
+            var state=new HeldCart(resumedBill?.Id??Guid.NewGuid(),saleOperationId,App.Auth.Current!.Username,DateTimeOffset.Now,
+                cart.Select(l=>new HeldLine(l.Id,InventoryFor(l.Product)?.Id,l.Product.Barcode,l.Product.Name,l.Product.Category,l.Product.Price,l.Quantity)).ToArray(),
+                new Dictionary<int,decimal>(discounts),billDiscount,customerId,couponCodes.ToArray(),Total());
+            HeldBillStore.Save(state,resumedBill?.Version);
+            resumedBill=null;
+            Clear(); LoadHeldBills();
+        }
+        catch(Exception error) { Ui.Notice("Could not hold the bill: "+error.Message); }
     }
 
     public void ResumeBill(Guid id)
     {
-        var bill = held.Find(item => item.Id == id);
-        if (bill is null)
-            return;
-        if (cart.Count > 0 && !sampleCart)
-        {
-            Ui.Notice("Hold or clear the current bill before resuming another.");
-            return;
-        }
-
-        Clear();
-        if (saved.Remove(id, out var state))
-        {
-            cart.AddRange(state.Lines);
-            foreach (var discount in state.Discounts)
-                discounts.Add(discount.Key, discount.Value);
-            billDiscount = state.BillDiscount;
-            customerId = state.CustomerId;
-            couponCodes.AddRange(state.Coupons);
-        }
-        else
-        {
-            foreach (var product in bill.Items)
-                AddUnits(product, 1);
-        }
-        held.Remove(bill);
+        if (cart.Count > 0 && !sampleCart || resumedBill!=null) { Ui.Notice("Hold or clear the current bill before resuming another."); return; }
+        LoadHeldBills();
+        var bill=held.Find(b=>b.Id==id); if(bill==null)return;
         RefreshInventoryContext();
-        Refresh();
-        if (bill.SavedTotal.HasValue && bill.SavedTotal.Value != Total()) Ui.Notice("This held bill was repriced using current offers and product prices.");
+        if(saved.TryGetValue(id,out var state))
+        {
+            var restored=new List<Line>();
+            foreach(var l in state.Lines)
+            {
+                var item=l.ProductId.HasValue?InventoryItems().FirstOrDefault(p=>p.Id==l.ProductId):null;
+                if(l.ProductId.HasValue && (item==null||!item.Active)) { Ui.Notice(l.Name+" is unavailable. Held bill was preserved."); return; }
+                if(item==null&&!App.Backend.DemoEnabled) { Ui.Notice("Held bill contains an unregistered product."); return; }
+                restored.Add(new(l.Key,item!=null?CanonicalProduct(item):new Product(l.Barcode,l.Name,l.Category,l.Price),l.Quantity));
+            }
+            Clear(); cart.AddRange(restored); nextLine=Math.Max(nextLine,cart.Max(l=>l.Id));
+            foreach(var discount in state.Discounts)discounts[discount.Key]=discount.Value;
+            billDiscount=state.BillDiscount; customerId=state.CustomerId; couponCodes.AddRange(state.Coupons);
+            saleOperationId=state.OperationId; resumedBill=state;
+        }
+        else { Clear(); foreach(var product in bill.Items)AddUnits(product,1); }
+        held.Remove(bill); Refresh();
+        if(bill.SavedTotal.HasValue&&bill.SavedTotal.Value!=Total())Ui.Notice("This held bill was repriced using current offers and product prices.");
         search.Focus();
     }
 
     private void ChooseHeldBill()
     {
+        LoadHeldBills();
         if (held.Count == 0)
         {
             Ui.Notice("No held bills.");
@@ -240,11 +264,19 @@ public partial class CheckoutView : UserControl
     private void ConfirmClear()
     {
         if (cart.Count>0 && App.Settings.Read().Enabled("confirm_clear",true) && MessageBox.Show(Window.GetWindow(this), "Clear the current bill?", "Clear Bill", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-        Clear();
+        if(resumedBill!=null)
+        {
+            if(MessageBox.Show(Window.GetWindow(this),"Permanently discard this saved held bill?", "Discard held bill", MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+            try { HeldBillStore.Discard(resumedBill.Id,resumedBill.Version,App.Auth.Current!.Username); resumedBill=null; }
+            catch(Exception error){Ui.Notice(error.Message);return;}
+        }
+        Clear(); LoadHeldBills();
     }
     private void Clear()
     {
         saleOperationId = Guid.NewGuid();
+        nextLine=0;
+        cashValue.Clear();
         cart.Clear();
         couponCodes.Clear();
         discounts.Clear();
@@ -274,23 +306,19 @@ public partial class CheckoutView : UserControl
             }
             RefreshInventoryContext();
             var previousPrice = PricingEngine.Signature(pricedBill);
+            var previousTax=displayedTax;
             Refresh();
             if (pricingError != null) { Ui.Notice("Cannot price this bill: " + pricingError); return; }
-            if (previousPrice != PricingEngine.Signature(pricedBill)) { Ui.Notice("Offers or prices changed. Review the updated total and complete the sale again."); return; }
+            if (previousPrice != PricingEngine.Signature(pricedBill) || previousTax!=displayedTax) { Ui.Notice("Offers or prices changed. Review the updated total and complete the sale again."); return; }
             foreach (var group in cart.GroupBy(line => line.Id))
                 if (!CanSetProductQuantity(group.First().Product, group.Sum(l => l.Quantity))) return;
-            if (!App.Settings.Read().PaymentAllowed(payment)) { Ui.Notice("This payment method is disabled."); ApplyPaymentSettings(); return; }
-            if (payment == "Cash" && (!decimal.TryParse(cashValue.Text, out var amount) || amount < Total()))
-            {
-                Ui.Notice("Enter enough cash to cover the total.");
-                cashValue.Focus();
-                return;
-            }
-
+            var prefs=App.Settings.Read();
+            if (!PaymentMethodAllowed(prefs,payment)) { Ui.Notice("This payment method is disabled."); ApplyPaymentSettings(); return; }
+            if(!TryCollectPayments(prefs,out var tender,out var received))return;
             if (MessageBox.Show(Window.GetWindow(this),
-                    $"Confirm {payment.ToLowerInvariant()} sale for {Money(Total())}.",
-                    "Complete Sale", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
-                return;
+                    $"Confirm sale for {Money(Total())}.\n"+string.Join("\n",tender.Select(p=>$"{p.Method}: {Money(p.Amount)}"))+(received.HasValue?"\nChange: "+Money(received.Value-PaymentRules.Cash(tender)):""),
+                    "Complete Sale", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) return;
+            int number;
             try
             {
                 var items = string.Join(", ", cart.GroupBy(item => item.Id)
@@ -299,7 +327,7 @@ public partial class CheckoutView : UserControl
                     .Select(group => (Stock: InventoryFor(group.First().Product), Quantity: group.Sum(l => l.Quantity)))
                     .Where(line => line.Stock != null)
                     .Select(line => new StockSaleLine(line.Stock!.Id, line.Quantity)).ToArray();
-                customers.CompleteSale(customerId, Total(), items, cart.Count, stockLines, saleOperationId, inventoryTracking, paymentMethod: payment, pricing: pricedBill, cashReceived: payment=="Cash"&&decimal.TryParse(cashValue.Text,out var received)?received:null);
+                number=customers.CompleteSale(customerId, Total(), items, cart.Count, stockLines, saleOperationId, inventoryTracking, paymentMethod: payment, pricing: pricedBill, cashReceived: received, payments:tender,expectedTax:displayedTax,heldBillId:resumedBill?.Id,heldVersion:resumedBill?.Version,allowUnregistered:App.Backend.DemoEnabled);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
             {
@@ -307,12 +335,11 @@ public partial class CheckoutView : UserControl
                 Ui.Notice($"Could not complete the sale. {error.Message}");
                 return;
             }
-            Clear();
-            cashValue.Clear();
-            ApplyPaymentSettings();
-            RefreshInventoryContext();
-            RefreshProducts();
-            search.Focus();
+            var completedOperation=saleOperationId;
+            resumedBill=null;
+            try { Clear(); LoadHeldBills(); ApplyPaymentSettings(); RefreshInventoryContext(); RefreshProducts(); search.Focus(); }
+            catch(Exception error) { Ui.Notice($"Sale RCP-{number:D6} was saved, but checkout refresh failed: {error.Message}. Reopen Checkout."); }
+            OfferReceipt(completedOperation,number);
         }
         finally
         {
@@ -340,6 +367,7 @@ public partial class CheckoutView : UserControl
     {
         if (!AccessPolicy.Allows(App.Auth.Current, Permission.ManualDiscount)) { Ui.Notice("Sign in as a manager to apply manual discounts."); return; }
         var prefs=App.Settings.Read();
+        if (item && !prefs.ItemDiscount) { Ui.Notice("Item discounts are disabled."); return; }
         if (!item && !prefs.Enabled("whole_bill_discount",true)) { Ui.Notice("Bill discounts are disabled."); return; }
         if (cart.Count == 0)
             return;

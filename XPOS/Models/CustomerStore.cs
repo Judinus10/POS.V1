@@ -1,3 +1,4 @@
+using Xpos.Application.Checkout;
 using Xpos.Application.Settings;
 using Xpos.Application.Security;
 using System.IO;
@@ -82,17 +83,22 @@ public sealed partial class CustomerStore
         { MessageDrafts = [.. current.MessageDrafts, new CustomerMessageDraft(DateTime.Now, channel, recipient)] }); }
 
     public int CompleteSale(Guid? customer, decimal total, string items, int? itemCount = null,
-        IReadOnlyList<StockSaleLine>? stockLines = null, Guid? operationId = null, bool applyInventory = true, string? paymentMethod = null, SaleQuote? pricing = null, decimal? cashReceived = null)
+        IReadOnlyList<StockSaleLine>? stockLines = null, Guid? operationId = null, bool applyInventory = true, string? paymentMethod = null, SaleQuote? pricing = null, decimal? cashReceived = null, SalePaymentSnapshot[]? payments = null, TaxSnapshot? expectedTax = null, Guid? heldBillId = null, long? heldVersion = null, bool allowUnregistered = false)
     {
         OperationAccess.Require(Permission.Checkout);
         if (pricing != null && (pricing.RequestedBillDiscount > 0 || pricing.Inputs.Any(x => x.ManualDiscount > 0 || x.ManualOverride))) OperationAccess.Require(Permission.ManualDiscount);
         EnsureLoaded();
-        if (total < 0) throw new InvalidOperationException("Sale total cannot be negative.");
+        if (!PaymentRules.IsMoney(total) || pricing == null || pricing.Inputs.Length == 0 || pricing.Total != total) throw new InvalidOperationException("A valid nonempty priced bill is required.");
+        if (!allowUnregistered && pricing.Inputs.Any(p=>!p.ProductId.HasValue)) throw new InvalidOperationException("All sale items must be registered products.");
         var operation = operationId ?? Guid.NewGuid();
+        if(operation==Guid.Empty) throw new InvalidOperationException("Use a valid operation ID.");
+        var tender = payments ?? [new SalePaymentSnapshot(paymentMethod ?? "Other",total)];
+        var method = paymentMethod ?? "Other";
         var lines = stockLines?.OrderBy(line => line.ProductId).ToArray() ?? [];
         var payload = pricing != null ? JsonSerializer.Serialize(new { customer, total, items, itemCount, lines, applyInventory, paymentMethod, pricing }) : paymentMethod == null ? JsonSerializer.Serialize(new { customer, total, items, itemCount, lines, applyInventory }) :
             JsonSerializer.Serialize(new { customer, total, items, itemCount, lines, applyInventory, paymentMethod });
         if(cashReceived.HasValue)payload=JsonSerializer.Serialize(new{payload,cashReceived});
+        if(payments!=null || expectedTax!=null || heldBillId.HasValue) payload=JsonSerializer.Serialize(new{payload,tender,expectedTax,heldBillId,heldVersion,actor=LocalPosStore.CurrentOperator});
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(payload)));
         var result = LocalPosStore.Update(document =>
         {
@@ -104,17 +110,24 @@ public sealed partial class CustomerStore
                 return (Receipt: repeated.Receipt, Data: current);
             }
             var settings = SettingsService.From(document);
+            var change = PaymentRules.Validate(settings,total,method,tender,cashReceived);
+            var tax = PaymentRules.Tax(settings,total);
+            if(expectedTax!=null && expectedTax!=tax || expectedTax==null && tax.Rate>0) throw new InvalidOperationException("Tax settings changed. Review the bill again.");
+            var management=document.Get("sales-management",()=>new SalesManagementData());
+            if(management.Returns.Any(r=>r.OperationId==operation)||management.Payments.Any(p=>p.OperationId==operation)) throw new InvalidOperationException("Operation identifier already used.");
+            HeldBillStore.Consume(document,operation,heldBillId,heldVersion,LocalPosStore.CurrentOperator);
             if (document.Contains(SettingsService.Section))
             {
-                if (paymentMethod != null && !settings.PaymentAllowed(paymentMethod)) throw new InvalidOperationException("This payment method is disabled.");
+                if (!settings.ItemDiscount && pricing.Inputs.Any(x=>x.ManualDiscount>0 || x.ManualOverride)) throw new InvalidOperationException("Item discounts are disabled.");
                 if (pricing != null)
                 {
                     if (!settings.Enabled("whole_bill_discount", true) && pricing.RequestedBillDiscount > 0) throw new InvalidOperationException("Bill discounts are disabled.");
                     var max = settings.Number("discount_max", 20) / 100m;
-                    if (pricing.Inputs.Any(x => x.ManualDiscount > x.OriginalPrice * x.Quantity * max) || pricing.RequestedBillDiscount > pricing.Lines.Sum(x => x.OriginalUnitPrice * x.Quantity) * max) throw new InvalidOperationException("Manual discount exceeds the configured limit.");
+                    if (pricing.Inputs.Any(x => x.ManualDiscount > pricing.Lines.Single(l=>l.Key==x.Key).OriginalUnitPrice * x.Quantity * max) || pricing.RequestedBillDiscount > pricing.Lines.Sum(x => x.FinalLineTotal) * max) throw new InvalidOperationException("Manual discount exceeds the configured limit.");
                 }
             }
             var receipt = current.NextReceipt;
+            if(receipt<=0 || document.Get("receipts",()=>Array.Empty<CompletedReceipt>()).Any(r=>r.Number==receipt)) throw new InvalidOperationException("Receipt sequence conflict. Restore a consistent database.");
             var purchases = current.Purchases;
             var loyalty = current.LoyaltyHistory;
             if (customer is Guid id)
@@ -144,10 +157,10 @@ public sealed partial class CustomerStore
             if(pricing!=null)
             {
                 var receipts=document.Get("receipts",()=>Array.Empty<CompletedReceipt>());var profile=current.Customers.FirstOrDefault(c=>c.Id==customer);var productData=document.Get("products",()=>new ProductCatalog([],[]));
-                if(cashReceived.HasValue&&(paymentMethod!="Cash"||cashReceived<total))throw new InvalidOperationException("Cash received is invalid.");
+                
                 document.Set("receipts",receipts.Select(r=>r.OperationId==operation?r with{CustomerName=profile?.Name,CustomerPhone=profile?.Phone,
                     Products=pricing.Lines.Select(l=>new SaleProductSnapshot(l.Key,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Barcode??l.Barcode,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Sku??"")).ToArray(),
-                    Payments=[new SalePaymentSnapshot(paymentMethod??"Other",total)],CashReceived=cashReceived,ChangeGiven=cashReceived.HasValue?cashReceived-total:null}:r).ToArray());
+                    Payments=tender,CashReceived=cashReceived,ChangeGiven=change,Tax=tax.Amount,TaxName=tax.Name,TaxRate=tax.Rate}:r).ToArray());
             }
             InventoryCatalog.ApplySale(document, lines, $"RCP-{receipt:D6}", InventoryCatalog.CurrentOperator, operation, document.Contains(SettingsService.Section) ? settings.DeductStock() : applyInventory);
             var updated = current with { Purchases = purchases, LoyaltyHistory = loyalty, NextReceipt = checked(receipt + 1),
@@ -157,7 +170,7 @@ public sealed partial class CustomerStore
         });
         data = result.Data;
         failed = false;
-        if (customer.HasValue) Changed?.Invoke();
+        if (customer.HasValue && Changed is { } changed) foreach(Action subscriber in changed.GetInvocationList()) { try { subscriber(); } catch(Exception error) { System.Diagnostics.Trace.TraceError("Post-sale refresh failed: {0}",error); } }
         return result.Receipt;
     }
 

@@ -14,7 +14,7 @@ if(args.FirstOrDefault()=="restart") { var receipt=PromotionStore.Receipts().Sin
 if (args.FirstOrDefault()=="race")
 {
     try { var expected=JsonSerializer.Deserialize<SaleQuote>(File.ReadAllText(Path.Combine(LocalPosStore.DirectoryPath,"race-quote.json")))!;
-        new CustomerStore().CompleteSale(null,expected.Total,"Concurrent",1,[new(a,1)],Guid.Parse(args[1]),true,"Cash",expected); return; }
+        new CustomerStore().CompleteSale(null,expected.Total,"Concurrent",1,[new(a,1)],Guid.Parse(args[1]),true,"Cash",expected,expected.Total); return; }
     catch(InvalidOperationException) { Environment.ExitCode=4; return; }
 }
 var product=Offer(); Check(Q([product]).Total==90,"Product percentage");
@@ -91,18 +91,18 @@ Check(Q([legacy]).Total==90,"Legacy percentage adapter");
 Check(Q([legacy with{Kind=PromotionKind.FixedAmount,Value=15}]).Total==85,"Legacy fixed adapter");
 var json=JsonSerializer.Serialize(catalog).Replace("\"Stock\":100", "\"Stock\":100");Check(JsonSerializer.Deserialize<ProductCatalog>(json)!.Products[0].Stock==100m,"Integer stock data migration without reset");
 Seed([product]);var quote=PromotionStore.Quote([Input(a)],0,person);var operation=Guid.NewGuid();var store=new CustomerStore();
-store.CompleteSale(person,quote.Total,"Rice",1,[new(a,1)],operation,true,"Cash",quote);
+store.CompleteSale(person,quote.Total,"Rice",1,[new(a,1)],operation,true,"Cash",quote,quote.Total);
 Check(PromotionStore.Receipts().Single().Pricing.Total==90&&PromotionStore.Usage().Length==1,"Atomic sale and promotion snapshot");
-store.CompleteSale(person,quote.Total,"Rice",1,[new(a,1)],operation,true,"Cash",quote);Check(PromotionStore.Usage().Length==1&&InventoryCatalog.Read().Products[0].Stock==99,"Idempotent repeated completion");
+store.CompleteSale(person,quote.Total,"Rice",1,[new(a,1)],operation,true,"Cash",quote,quote.Total);Check(PromotionStore.Usage().Length==1&&InventoryCatalog.Read().Products[0].Stock==99,"Idempotent repeated completion");
 var saved=PromotionStore.Receipts().Single();PromotionStore.Save(product with{Value=50},PromotionStore.Read().Revision);
 Check(saved.Pricing.Total==90&&PromotionStore.Quote([Input(a)],0).Total==50,"History immutable; cached definitions invalidate");
 Seed([product with{Rules=product.Rules! with{TotalLimit=1}}]);quote=PromotionStore.Quote([Input(a,200)],0);
-Reject(()=>new CustomerStore().CompleteSale(null,quote.Total,"Too much",1,[new(a,200)],Guid.NewGuid(),true,"Cash",quote),"Failed stock sale rejected");
+Reject(()=>new CustomerStore().CompleteSale(null,quote.Total,"Too much",1,[new(a,200)],Guid.NewGuid(),true,"Cash",quote,quote.Total),"Failed stock sale rejected");
 Check(PromotionStore.Usage().Length==0&&PromotionStore.Receipts().Length==0,"Failed sale consumes no usage or receipt");
-quote=PromotionStore.Quote([Input(a,.5m)],0);new CustomerStore().CompleteSale(null,quote.Total,"Half kg",1,[new(a,.5m)],Guid.NewGuid(),true,"Cash",quote);
+quote=PromotionStore.Quote([Input(a,.5m)],0);new CustomerStore().CompleteSale(null,quote.Total,"Half kg",1,[new(a,.5m)],Guid.NewGuid(),true,"Cash",quote,quote.Total);
 Check(InventoryCatalog.Read().Products[0].Stock==99.5m,"Fractional inventory deduction");
 Check(PromotionStore.Quote([Input(a)],0).Total==100,"Atomic total usage enforcement");
-Seed([points]);quote=PromotionStore.Quote([Input(a)],0,person);new CustomerStore().CompleteSale(person,quote.Total,"Points",1,[new(a,1)],Guid.NewGuid(),true,"Cash",quote);
+Seed([points]);quote=PromotionStore.Quote([Input(a)],0,person);new CustomerStore().CompleteSale(person,quote.Total,"Points",1,[new(a,1)],Guid.NewGuid(),true,"Cash",quote,quote.Total);
 Check(new CustomerStore().Data.Purchases.Single().Points==26,"Persisted base plus bonus loyalty points");
 // Overlapping group alternatives must not consume the only product needed by a later required group.
 var overlapping=bundle with {Rules=bundle.Rules! with { Bundle=[new([a,b],1),new([a],1)] }};
@@ -134,5 +134,5 @@ var watch=System.Diagnostics.Stopwatch.StartNew();for(int i=0;i<10;i++) {var res
 Check(watch.Elapsed<TimeSpan.FromSeconds(5),"10 evaluations: 10003 products / 2001 definitions under 5 seconds ("+watch.ElapsedMilliseconds+" ms)");
 Seed([product]);var blankRevision=PromotionStore.Read().Revision;PromotionStore.Save(product with{Rules=product.Rules! with{Birthday=true}},blankRevision,[new(person,DateTime.Today)]);
 Check(PromotionStore.Identities().Single().CustomerId==person,"Birthday eligibility persists separately from customer workflow");
-Seed([product]);quote=PromotionStore.Quote([Input(a)],0);new CustomerStore().CompleteSale(null,quote.Total,"Restart",1,[new(a,1)],Guid.NewGuid(),true,"Cash",quote);
+Seed([product]);quote=PromotionStore.Quote([Input(a)],0);new CustomerStore().CompleteSale(null,quote.Total,"Restart",1,[new(a,1)],Guid.NewGuid(),true,"Cash",quote,quote.Total);
 Console.WriteLine($"{count} assertions passed; restart fixture saved");

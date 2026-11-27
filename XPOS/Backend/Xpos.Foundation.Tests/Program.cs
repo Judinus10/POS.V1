@@ -1,3 +1,4 @@
+using Xpos.Application.Checkout;
 using Xpos.Application.Settings;
 using Xpos.Application.Security;
 using Xpos.Infrastructure.Security;
@@ -128,6 +129,38 @@ try
     Check(finalCatalog.Products.Single().Stock==3.25m && finalCatalog.Movements.Length==1,"Inventory data failed to persist");
     reopenedAuth.SignOut(); Denied(()=>InventoryCatalog.ChangeCategory(null,"Unauthorized",finalCatalog.Revision));
     Console.WriteLine("Phase 4 relational inventory checks passed.");
+    // Phase 5: same persisted inventory, authenticated operator and actual SQLite transaction.
+    Check(reopenedAuth.SignIn("owner","Recovered-owner-password-123"),"Checkout login failed");
+    var checkoutSettings=new SettingsService(inventoryStore); checkoutSettings.Initialize("Checkout Shop");
+    var checkoutPrefs=checkoutSettings.Read(); checkoutPrefs.Values["stock_tracking"]="true"; checkoutPrefs.Values["split_payments"]="true";
+    checkoutPrefs.Values["inclusive_tax_enabled"]="true"; checkoutPrefs.Values["tax_rate"]="18"; checkoutSettings.Save(checkoutPrefs);
+    Check(PaymentRules.Tax(checkoutPrefs,118m).Amount==18m,"Included tax incorrect");
+    var paymentParts=new SalePaymentSnapshot[]{new("Cash",50m),new("Card",100.25m,"terminal-ref")};
+    Check(PaymentRules.Validate(checkoutPrefs,150.25m,"Mixed",paymentParts,60m)==10m,"Split change incorrect");
+    Denied(()=>PaymentRules.Validate(checkoutPrefs,150.25m,"Mixed",paymentParts,49m));
+    Denied(()=>PaymentRules.Validate(checkoutPrefs,150.24m,"Mixed",paymentParts,60m));
+    Denied(()=>PaymentRules.Validate(checkoutPrefs,150.25m,"Cash",[new("Cash",150.25m)],null));
+    Denied(()=>PaymentRules.Validate(checkoutPrefs,150.25m,"Mixed",[new("Cash",50.001m),new("Card",100.249m)],60m));
+    var saleId=Guid.NewGuid(); var heldId=Guid.NewGuid();
+    var input=new PricingInput(1,legacyProduct.Id,legacyProduct.Barcode,legacyProduct.Name,legacyProduct.Category,1m,legacyProduct.Price);
+    var quote=PromotionStore.Quote([input],0,null,"Mixed");
+    var cart=HeldBillStore.Save(new(heldId,saleId,"owner",DateTimeOffset.UtcNow,[new(1,legacyProduct.Id,legacyProduct.Barcode,legacyProduct.Name,legacyProduct.Category,legacyProduct.Price,1m)],new(),0,null,[],quote.Total));
+    Check(new SqlitePosStore(inventoryFolder).Read(d=>d.Get("held-bills-v1",()=>Array.Empty<HeldCart>())).Single().Id==heldId,"Held bill not durable");
+    Denied(()=>HeldBillStore.Save(cart,cart.Version+1));
+    var storeCustomer=new CustomerStore(); var tax=PaymentRules.Tax(checkoutPrefs,quote.Total);
+    int Sell(decimal cash)=>storeCustomer.CompleteSale(null,quote.Total,"Rice",1,[new(legacyProduct.Id,1m)],saleId,true,"Mixed",quote,cash,paymentParts,tax,heldId,cart.Version);
+    Denied(()=>Sell(49m)); Check(HeldBillStore.Read("owner").Length==1,"Failed tender removed held bill");
+    var number=Sell(60m); Check(Sell(60m)==number,"Idempotent receipt retry failed");
+    Denied(()=>Sell(70m)); Check(HeldBillStore.Read("owner").Length==0,"Completed bill not consumed");
+    var recorded=PromotionStore.Receipts().Single(r=>r.OperationId==saleId);
+    Check(recorded.Payments.SequenceEqual(paymentParts)&&recorded.ChangeGiven==10m&&recorded.Tax==tax.Amount,"Receipt tender/tax snapshot incorrect");
+    Check(InventoryCatalog.Read().Products.Single().Stock==2.25m,"Sale did not deduct stock exactly once");
+    var tooMuch=PromotionStore.Quote([input with { Quantity=3m }],0,null,"Cash"); var invalidSale=Guid.NewGuid();
+    var rev=inventoryStore.Revision;
+    Denied(()=>storeCustomer.CompleteSale(null,tooMuch.Total,"Rice",1,[new(legacyProduct.Id,3m)],invalidSale,true,"Cash",tooMuch,tooMuch.Total,[new("Cash",tooMuch.Total)],PaymentRules.Tax(checkoutPrefs,tooMuch.Total)));
+    Check(inventoryStore.Revision==rev&&!PromotionStore.Receipts().Any(r=>r.OperationId==invalidSale)&&InventoryCatalog.Read().Products.Single().Stock==2.25m,"Insufficient stock sale did not roll back");
+    reopenedAuth.SignOut(); Denied(()=>HeldBillStore.Read("owner"));
+    Console.WriteLine("Phase 5 checkout checks passed.");
 
 }
 finally

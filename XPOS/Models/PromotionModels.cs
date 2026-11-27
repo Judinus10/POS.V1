@@ -40,6 +40,8 @@ public record CompletedReceipt(int Number, Guid OperationId, DateTimeOffset At, 
     public decimal? CashReceived { get; init; }
     public decimal? ChangeGiven { get; init; }
     public decimal Tax { get; init; }
+    public string? TaxName { get; init; }
+    public decimal? TaxRate { get; init; }
     public bool Voided { get; init; }
     public string Code => $"RCP-{Number:D6}";
 }

@@ -61,7 +61,7 @@ public partial class MainWindow : Window
     private void ChangePassword(object sender, RoutedEventArgs e) => AccountDialogs.ChangePassword(this, App.Auth);
     private void SignOut(object sender, RoutedEventArgs e)
     {
-        if (checkout.HasPendingWork && MessageBox.Show(this, "Signing out discards this session's unsaved cart and held bills. Continue?", "Sign out", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (checkout.HasPendingWork && MessageBox.Show(this, "Signing out discards unsaved cart changes. Previously saved held bills remain available. Continue?", "Sign out", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         var app = Application.Current;
         try { App.Auth.SignOut(); } catch (Exception) { MessageBox.Show(this, "The sign-out audit could not be saved. The session has been cleared."); }
         app.Properties.Remove("OperatorName"); app.Properties.Remove("BranchId"); app.Properties.Remove("BranchAuthorized");

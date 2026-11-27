@@ -34,8 +34,7 @@ public partial class CheckoutView
 
     private CheckoutInventoryItem? InventoryFor(Product product) => InventoryItems()
         .FirstOrDefault(item => CheckoutKey(item) == product.Barcode) ?? InventoryItems()
-        .FirstOrDefault(item => item.Barcode.Length > 0 && item.Barcode == product.Barcode) ?? InventoryItems()
-        .FirstOrDefault(item => string.Equals(item.Name, product.Name, StringComparison.OrdinalIgnoreCase));
+        .FirstOrDefault(item => item.Barcode.Length > 0 && item.Barcode == product.Barcode);
 
     private static string CheckoutKey(CheckoutInventoryItem item) =>
         item.CheckoutBarcode ?? "product-" + item.Id.ToString("N");

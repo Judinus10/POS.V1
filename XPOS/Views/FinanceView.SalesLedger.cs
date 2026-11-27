@@ -1,3 +1,4 @@
+using Xpos.Application.Checkout;
 using Xpos.UI.Models;
 using Xpos.UI.Controls;
 namespace Xpos.UI.Views;
@@ -12,7 +13,7 @@ public sealed partial class FinanceView
     private Entry[] LedgerEntries()
     {
         if(actualLedger==null)return entries.ToArray();
-        var real=actualLedger.Receipts.Where(s=>s.BranchId=="local"&&s.Payment=="Cash"&&!actualLedger.IsVoided(s)).Select(s=>new Entry(s.At.DateTime,Sale,"Sale "+s.Code,s.Pricing.Total));
+        var real=actualLedger.Receipts.Where(s=>s.BranchId=="local"&&PaymentRules.Cash(s)>0&&!actualLedger.IsVoided(s)).Select(s=>new Entry(s.At.DateTime,Sale,"Sale "+s.Code,PaymentRules.Cash(s)));
         var refunds=actualLedger.Management.Payments.Where(p=>p.BranchId=="local"&&p.Method=="Cash").Select(p=>new Entry(p.At.DateTime,CashOut,"Cash refund "+actualLedger.Management.Returns.First(r=>r.Id==p.ReturnId).Reference,-p.Amount));
         return [..real,..refunds,..entries.Skip(App.Backend.DemoEnabled?8:0)];
     }

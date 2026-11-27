@@ -21,8 +21,8 @@ public partial class CheckoutView
         catch (Exception error)
         {
             pricingError = error.Message;
-            pricedBill = PricingEngine.Quote(inputs.Select(p => p with { ProductId = null }).ToArray(), billDiscount,
-                new ProductCatalog([], []), new PromotionCatalog([], TimeZoneInfo.Local.Id), DateTimeOffset.UtcNow);
+            // Render removable rows without inventing a payable quote when pricing fails.
+            pricedBill = new SaleQuote(inputs,billDiscount,inputs.Select(i=>new PricedLine(i.Key,i.ProductId,i.Barcode,i.Name,i.Category,i.Quantity,i.OriginalPrice,null,null,null,0,0,0,0,i.ManualOverride)).ToArray(),0,0,0,0);
         }
     }
     private void WatchPromotions()

@@ -1,3 +1,6 @@
+using Xpos.Application.Checkout;
+using Xpos.UI.Models;
+using Xpos.UI.Controls;
 using Xpos.Application.Settings;
 using System.Windows;
 using System.Windows.Automation;
@@ -10,17 +13,19 @@ namespace Xpos.UI.Views;
 
 public partial class CheckoutView
 {
+    private Grid? paymentChoices;
     private Border BuildPayment()
     {
         var bar = Columns(1.6, .68, .69, 1.25);
         var methods = new StackPanel();
         methods.Children.Add(Label("Payment Method", 13, true));
-        var choices = Columns(1, 1, 1);
+        var choices = Columns(1, 1, 1, 1);
+        paymentChoices=choices;
         var paymentIndex = 0;
-        var data = new[] { ("Cash", "F7", DashboardIcons.Cash), ("Card", "F8", CardIcon), ("Other", "F9", DotsIcon) };
+        var data = new[] { ("Cash", "F7", DashboardIcons.Cash), ("Card", "F8", CardIcon), ("Other", "F9", DotsIcon), ("Mixed", "Split", DotsIcon) };
         foreach (var (method, key, glyph) in data)
         {
-            var button = CreateButton($"{method} ({key})", () => SelectPayment(method), glyph);
+            var button = CreateButton(method=="Mixed"?"Split":$"{method} ({key})", () => SelectPayment(method), glyph);
             payButtons.Add(method, button);
             button.Height = 43;
             button.Padding = new Thickness(4, 5, 4, 5);

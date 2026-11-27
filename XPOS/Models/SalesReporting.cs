@@ -8,7 +8,7 @@ internal static class SalesReporting
     {
         var customer=state.Customers.Customers.FirstOrDefault(c=>c.Id==sale.CustomerId);
         string[] text=[sale.Code,sale.Operator,sale.CustomerName??customer?.Name??"",sale.CustomerPhone??customer?.Phone??""];
-        var key=query.Trim();return (payment=="All Payments"||payment==sale.Payment||payment=="Mixed Payments"&&sale.Payments.Length>1)&&
+        var key=query.Trim();return (payment=="All Payments"||payment==sale.Payment||sale.Payments.Any(p=>p.Method==payment)||payment=="Mixed Payments"&&sale.Payments.Length>1)&&
             (status=="All Statuses"||state.Status(sale)==status)&&(key.Length==0||text.Any(s=>s.Contains(key,StringComparison.OrdinalIgnoreCase))||
                 sale.Pricing.Lines.Any(l=>l.Name.Contains(key,StringComparison.OrdinalIgnoreCase)||l.Barcode.Contains(key,StringComparison.OrdinalIgnoreCase))||sale.Products.Any(p=>p.Sku.Contains(key,StringComparison.OrdinalIgnoreCase)||p.Barcode.Contains(key,StringComparison.OrdinalIgnoreCase)));
     }

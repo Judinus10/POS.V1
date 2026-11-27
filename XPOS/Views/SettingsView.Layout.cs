@@ -1,3 +1,4 @@
+using Xpos.Application.Checkout;
 using Xpos.Application.Security;
 using Xpos.Application.Settings;
 using System.Windows;
@@ -278,11 +279,12 @@ public sealed partial class SettingsView
             if(draft.Enabled("receipt_logo",true)&&draft.DisplayLogo&&!string.IsNullOrEmpty(draft.Logo)) { try { preview.Children.Add(new Image { Source=Decode(draft.Logo), MaxHeight=65, MaxWidth=160 }); } catch(Exception error) when (IsFileError(error)||error is NotSupportedException or ArgumentException) { preview.Children.Add(Label("Logo unavailable",12)); } }
             foreach(var line in ReceiptPreferences.Header(draft)) preview.Children.Add(new TextBlock { Text=line, TextWrapping=TextWrapping.Wrap, FontSize=(double)Math.Clamp(draft.Number("receipt_font",12),8,24) });
             preview.Children.Add(Label("Rice 5 kg                 1 × LKR 1,850.00", 13));
-            preview.Children.Add(Label("Milk 1 L                    2 × LKR   520.00", 13));
+            preview.Children.Add(Label("Milk 1 L                    1 × LKR   520.00", 13));
             if(draft.Enabled("receipt_cashier",true)) preview.Children.Add(Label("Cashier: Sample operator",13));
             if(draft.Enabled("receipt_customer",true)) preview.Children.Add(Label("Customer: Sample customer",13));
             if(draft.Enabled("receipt_item_discount",true)) preview.Children.Add(Label("Item discounts: LKR 0.00",13));
             if(draft.Enabled("receipt_bill_discount",true)) preview.Children.Add(Label("Bill discount: LKR 0.00",13));
+            if(draft.Enabled("receipt_tax",true) && draft.Enabled("inclusive_tax_enabled")) { try { var tax=PaymentRules.Tax(draft,2370m); preview.Children.Add(Label($"{tax.Name} included: LKR {tax.Amount:N2}",13)); } catch(InvalidOperationException) { preview.Children.Add(Label("Invalid tax settings",13)); } }
             preview.Children.Add(Label("TOTAL                              LKR 2,370.00", 15, true));
             if(draft.Enabled("receipt_payment",true)) preview.Children.Add(Label("Payment: Cash",13));
             if(draft.Enabled("receipt_change",true)) preview.Children.Add(Label("Cash: LKR 2,500.00 · Change: LKR 130.00",13));
