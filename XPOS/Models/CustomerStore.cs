@@ -162,7 +162,7 @@ public sealed partial class CustomerStore
                 var receipts=document.Get("receipts",()=>Array.Empty<CompletedReceipt>());var profile=current.Customers.FirstOrDefault(c=>c.Id==customer);var productData=document.Get("products",()=>new ProductCatalog([],[]));
                 
                 document.Set("receipts",receipts.Select(r=>r.OperationId==operation?r with{CustomerName=profile?.Name,CustomerPhone=profile?.Phone,
-                    Products=pricing.Lines.Select(l=>new SaleProductSnapshot(l.Key,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Barcode??l.Barcode,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Sku??"")).ToArray(),
+                    Products=pricing.Lines.Select(l=>new SaleProductSnapshot(l.Key,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Barcode??l.Barcode,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Sku??""){UnitCost=productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Cost}).ToArray(),
                     Payments=tender,CashReceived=cashReceived,ChangeGiven=change,Tax=tax.Amount,TaxName=tax.Name,TaxRate=tax.Rate,LoyaltyPointsEarned=earnedSnapshot,LoyaltyBalanceAfter=balanceSnapshot}:r).ToArray());
             }
             InventoryCatalog.ApplySale(document, lines, $"RCP-{receipt:D6}", InventoryCatalog.CurrentOperator, operation, document.Contains(SettingsService.Section) ? settings.DeductStock() : applyInventory);

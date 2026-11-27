@@ -302,6 +302,26 @@ try
     Denied(()=>DrawerService.Movement(drawer9.Id,Guid.NewGuid(),"Cash In",10m,"Closed"));
     var persisted9=new SqlitePosStore(inventoryFolder).Read(DrawerService.From);
     Check(persisted9.Active==null&&persisted9.Sessions.Single().Counted==990m,"Drawer closing not durable");
+    // Phase 10: persisted receipt cost, complete hourly buckets and actual drawer/tax reports.
+    var report10=ReportingEngine.Read();
+    var sale10=report10.Ledger.Receipts.Single(r=>r.OperationId==saleId);
+    Check(sale10.Products.Single().UnitCost==legacyProduct.Cost,"Historical unit cost missing from receipt");
+    var date10=ReportingEngine.Local(sale10.At,report10.Zone).Date;
+    var filter10=new ReportFilter(date10,date10);
+    var access10=new SalesAccess(PosPlan.Business,"owner",true);
+    var data10=ReportingEngine.Calculate(report10,filter10,access10);
+    Check(data10.Trend.Length==24&&data10.Trend.Sum(p=>p.Net)==data10.Totals.Net,"Hourly buckets omit activity");
+    var tax10=ReportingEngine.Table(data10,10);
+    Check(tax10.Rows.Any(r=>r[4] is decimal amount && amount>0),"Stored tax report missing");
+    var drawerTable10=ReportingEngine.Table(data10,9);
+    Check(drawerTable10.Rows.Any(r=>r[0].ToString()!.EndsWith("Difference")&&r[1] is decimal diff&&diff==-10m),"Drawer report closing discrepancy missing");
+    Check(ReportingEngine.Table(data10,17).Rows.Any(r=>r[1].ToString()=="Expense"&&r[5] is decimal exp&&exp==-25m),"Cash activity expense missing");
+    Check(ReportingEngine.Table(data10,18).Rows.Length>0,"Stock movement report missing");
+    var saleOnly10=report10 with{Ledger=report10.Ledger with{Receipts=[sale10],Management=new()},Inventory=report10.Inventory with{Products=[]}};
+    var profit10=ReportingEngine.Table(ReportingEngine.Calculate(saleOnly10,filter10,access10),5);
+    Check(profit10.Rows.Single()[3] is decimal cogs&&cogs==legacyProduct.Cost,"Historical profit incorrectly depends on current catalog");
+    Check(ReportingEngine.Dates("This Year",date10).From==new DateTime(date10.Year,1,1),"Year date preset incorrect");
+    Console.WriteLine("Phase 10 report checks passed.");
     reopenedAuth.SignOut();Denied(()=>SalesManagementStore.Process(request8,refundAccess));
     Denied(()=>DrawerService.Open(100m));
     Console.WriteLine("Phase 9 drawer checks passed.");

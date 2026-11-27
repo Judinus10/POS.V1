@@ -13,9 +13,9 @@ public sealed partial class ReportsView : UserControl
     private readonly SalesAccess access;
     private DateTime start=SalesReporting.Today,end=SalesReporting.Today;
     private readonly Dictionary<string,Action<DateTime>> dateSetters=[];
-    private readonly ComboBox preset=Choice(["Today","Yesterday","Last 7 Days","This Month","Last Month","Custom Range"]),payment=Choice(["All","Cash","Card","Other","Mixed"]),cashier=Choice(["All"]),category=Choice(["All"]),status=Choice(["All","Completed","Partially Returned","Fully Returned","Voided"]),branch=Choice(["local"]),stock=Choice(["All","In Stock","Low Stock","Out of Stock","Inactive"]),offerType=Choice(["All"]),trendMetric=Choice(["Net Sales","Gross Sales","Transactions"]),trendGrouping=Choice(["Auto","Hourly","Daily","Weekly","Monthly"]),pageSize=Choice(["10","25","50"]);
+    private readonly ComboBox preset=Choice(["Today","Yesterday","Last 7 Days","This Month","Last Month","This Year","Custom Range"]),payment=Choice(["All","Cash","Card","Other","Mixed"]),cashier=Choice(["All"]),category=Choice(["All"]),status=Choice(["All","Completed","Partially Returned","Fully Returned","Voided"]),branch=Choice(["local"]),stock=Choice(["All","In Stock","Low Stock","Out of Stock","Inactive"]),offerType=Choice(["All"]),trendMetric=Choice(["Net Sales","Gross Sales","Transactions"]),trendGrouping=Choice(["Auto","Hourly","Daily","Weekly","Monthly"]),pageSize=Choice(["10","25","50"]);
     private readonly ComboBox grouping=Choice(["Product","Category"]);
-    private readonly CheckBox estimate=new(){Content="Estimate using CURRENT cost",VerticalAlignment=VerticalAlignment.Center};
+    private readonly CheckBox estimate=new(){Content="Estimate missing costs using CURRENT cost",VerticalAlignment=VerticalAlignment.Center};
     private readonly TextBox productSearch=new(){MinWidth=180,MinHeight=34,Padding=new Thickness(8,4,8,4),ToolTip="Search product name, SKU or barcode"};
     private readonly Grid cards=Columns(1.05,1,.96,1.06,.77),charts=Columns(1.22,1);
     private readonly Border trend=Panel(),donut=Panel();private readonly StackPanel tabs=new(){Orientation=Orientation.Horizontal},extraFilters=new(){Orientation=Orientation.Horizontal};
@@ -36,12 +36,12 @@ public sealed partial class ReportsView : UserControl
 
     private static ReportSnapshot PreviewSnapshot(ReportSnapshot current)
     {
-        var today=SalesReporting.Today;var now=TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,current.Zone);var names=new[]{("Milk Powder 400 g","8901234560012","8901234560012","Dairy"),("Bread (Loaf)","8901234560013","8901234560013","Bakery"),("Eggs (Pack of 10)","8901234560014","8901234560014","Grocery"),("Rice (White) 1 kg","8901234560015","8901234560015","Grocery"),("Cooking Oil 1 L","8901234560016","8901234560016","Grocery"),("Tea Leaves 200 g","8901234560017","8901234560017","Beverages")};
+        var now=TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,current.Zone);var names=new[]{("Milk Powder 400 g","8901234560012","8901234560012","Dairy"),("Bread (Loaf)","8901234560013","8901234560013","Bakery"),("Eggs (Pack of 10)","8901234560014","8901234560014","Grocery"),("Rice (White) 1 kg","8901234560015","8901234560015","Grocery"),("Cooking Oil 1 L","8901234560016","8901234560016","Grocery"),("Tea Leaves 200 g","8901234560017","8901234560017","Beverages")};
         var ids=Enumerable.Range(0,38).Select(_=>Guid.NewGuid()).ToArray();var receipts=new List<CompletedReceipt>();
         for(int i=0;i<38;i++)
         {
-            var gross=i==37?3030m:600m;var discount=i==0?310m:i==1?40m:0m;var item=names[i%names.Length];var input=new PricingInput(1,null,item.Item2,item.Item1,item.Item4,1,gross);var quote=PricingEngine.Quote([input],discount,new([],[]),new([],current.Zone.Id),now.AddMinutes(-i*7));var method=i==0?"Cash":i==1?"Other":i%2==0?"Card":"Cash";
-            receipts.Add(new(i+1,ids[i],now.AddMinutes(-i*7),null,method,"Operator",quote){Products=[new(1,item.Item2,item.Item3)],Payments=[new(method,quote.Total)]});
+            var at=now.AddTicks(-now.TimeOfDay.Ticks*i/38);var gross=i==37?3030m:600m;var discount=i==0?310m:i==1?40m:0m;var item=names[i%names.Length];var input=new PricingInput(1,null,item.Item2,item.Item1,item.Item4,1,gross);var quote=PricingEngine.Quote([input],discount,new([],[]),new([],current.Zone.Id),at);var method=i==0?"Cash":i==1?"Other":i%2==0?"Card":"Cash";
+            receipts.Add(new(i+1,ids[i],at,null,method,"Operator",quote){Products=[new(1,item.Item2,item.Item3)],Payments=[new(method,quote.Total)]});
         }
         var returnSale=receipts[1];var returnedLine=returnSale.Pricing.Lines.Single();var retId=Guid.NewGuid();var ret=new SaleReturn(Guid.NewGuid(),Guid.NewGuid(),returnSale.OperationId,returnSale.Number,"RTN-PREVIEW-001",now,"Operator","local",[new(1,null,returnedLine.Name,returnedLine.Unit,1,560,StockDisposition.DoNotRestock,false)],"Customer Changed Mind","Preview example","Other",RefundHandling.ExternalConfirmed,"PREVIEW-REF",null,"");var payment=new RefundPayment(Guid.NewGuid(),ret.Id,now,"Other",560,"PREVIEW-REF","Operator","local",Guid.NewGuid());
         var catalog=current.Inventory.Products.Length>0?current.Inventory:new ProductCatalog(names.Select((x,i)=>new ProductRecord(x.Item1,x.Item2,x.Item3,x.Item4,"Piece",x.Item1.Contains("Milk")?1050:200,x.Item1.Contains("Milk")?1250:300,20,true){Id=Guid.NewGuid()}).ToArray(),names.Select(x=>x.Item4).Distinct().ToArray());
@@ -59,12 +59,12 @@ public sealed partial class ReportsView : UserControl
         if(changingChoices)return;int token=++generation;var filter=Filter();var kind=selectedReport;notice.Text="";exportButton.IsEnabled=printButton.IsEnabled=false;tableHost.Children.Clear();var loading=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};loading.Children.Add(new ProgressBar{IsIndeterminate=true,Width=110,Height=5,Margin=new Thickness(0,0,12,0)});loading.Children.Add(Text("Generating report…",14,false,Paint("#47515C")));tableHost.Children.Add(loading);
         try
         {
-            var calculated=await Task.Run(()=>{var snapshot=ReportingEngine.Read();if(App.Backend.DemoEnabled&&snapshot.Ledger.Receipts.Length==0)snapshot=PreviewSnapshot(snapshot);var report=ReportingEngine.Calculate(snapshot,filter,access);return (Report:report,Table:ReportingEngine.Table(report,kind));});
+            var calculated=await Task.Run(()=>{var snapshot=ReportingEngine.Read();if(App.Backend.DemoEnabled&&snapshot.Ledger.Receipts.Length==0&&snapshot.Drawer.Sessions.Length==0&&snapshot.Drawer.Movements.Length==0)snapshot=PreviewSnapshot(snapshot);var report=ReportingEngine.Calculate(snapshot,filter,access);return (Report:report,Table:ReportingEngine.Table(report,kind));});
             if(token!=generation)return;data=calculated.Report;table=calculated.Table;error=null;page=0;sortColumn=-1;
             UpdateChoices(data.Source);Refresh();
         }
         catch(Exception e){if(token!=generation)return;error=e.Message;data=null;table=null;cards.Children.Clear();trend.Child=Text("Report unavailable",14);donut.Child=Text("Report unavailable",14);notice.Text=e.Message;RenderTable();}
-        finally{if(token==generation){var hasRows=table!=null&&table.Rows.Length>0;exportButton.IsEnabled=printButton.IsEnabled=hasRows&&ReportingEngine.Allowed(selectedReport,access);}}
+        finally{if(token==generation){var hasRows=table!=null&&table.Rows.Length>0&&data?.Source.IsPreview!=true;exportButton.IsEnabled=printButton.IsEnabled=hasRows&&ReportingEngine.Allowed(selectedReport,access);}}
     }
     private void UpdateChoices(ReportSnapshot source)
     {
@@ -77,7 +77,7 @@ public sealed partial class ReportsView : UserControl
         if(data==null)return;var t=data.Totals;cards.Children.Clear();var metrics=new[]{("Gross Sales",Money(t.Gross),DashboardIcons.Cart,"#EFF9E8","#176500","Sale line value before discounts."),("Discounts",Money(t.Discounts),DashboardIcons.Tag,"#ECF3FC","#1249D5","Recorded product and bill discounts."),("Refunds",Money(t.Refunds),ReturnIcon,"#F5EEFC","#6D2DB8","Paid refunds processed during the selected period."),("Net Sales",Money(t.Net),DashboardIcons.Receipt,"#FCF6E6","#BA7100","Gross sales minus discounts and paid refunds."),("Transactions",t.Transactions.ToString(),DashboardIcons.Coins,"#EFF9E8","#176500","Completed sales in the selected period.")};
         for(int i=0;i<metrics.Length;i++){var m=metrics[i];Place(cards,Metric(m.Item1,m.Item2,m.Item3,m.Item4,m.Item5,m.Item6),i,new Thickness(0,0,i==4?0:12,0));}
         previewBadge.Visibility=data.Source.IsPreview?Visibility.Visible:Visibility.Collapsed;
-        notice.Text=selectedReport==6?"Inventory report uses the current local stock snapshot.":"";notice.FontSize=12;notice.Foreground=Paint("#47515C");RenderCharts();RenderTable();
+        notice.Text=data.Source.IsPreview?"Preview only — export and printing disabled.":selectedReport==6?"Inventory report uses the current local stock snapshot.":selectedReport is 17 or 18 or 20?"Ledger uses date range; charts above show sales activity.":selectedReport==10?"Recorded receipt tax only; refund tax is not recorded.":"";notice.FontSize=12;notice.Foreground=Paint("#47515C");RenderCharts();RenderTable();
     }
     private static string Money(decimal value)=>"LKR "+Number(value);private static string Number(decimal value)=>value.ToString("N2",CultureInfo.InvariantCulture);
     private static string Share(decimal part,decimal total)=>total==0?"0.0%":(part/total).ToString("0.0%",CultureInfo.InvariantCulture);

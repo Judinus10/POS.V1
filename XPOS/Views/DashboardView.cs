@@ -32,7 +32,9 @@ public partial class DashboardView : UserControl
         this.checkout = checkout;
         InitializeComponent();
 
-        StoreDate.Text = "15 November 2026, Sunday";
+        if (App.Backend.DemoEnabled)
+        {
+        StoreDate.Text = "Preview Data · 15 November 2026, Sunday";
         AddMetric("Today's Sales", Money(24850), DashboardIcons.Bag, "#EEF8E9", "#176500");
         AddMetric("Transactions", "38", DashboardIcons.Receipt, "#E8F0FF", "#164CC4");
         AddMetric("Discounts", Money(350), DashboardIcons.Tag, "#F3EDFC", "#6840A9");
@@ -44,7 +46,8 @@ public partial class DashboardView : UserControl
         AddDrawerRow("Cash Refunds", cashRefunds);
         AddDrawerRow("Cash In / Out", movement);
         AddDrawerRow("Expected Cash", openingCash + cashSales - cashRefunds + movement, emphasized: true);
-        if (!App.Backend.DemoEnabled) RefreshActualSales();
+        }
+        else RefreshActualSales();
         UpdateReceipts();
         Loaded += OnLoaded;
         SizeChanged += (_, _) => UpdateLayoutForWidth();
@@ -179,7 +182,7 @@ public partial class DashboardView : UserControl
             return;
 
         var query = ReceiptSearch.Text.Trim();
-        var matches = (actualReceipts ?? PreviewReceipts).Where(sale => sale.Receipt.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var matches = (actualReceipts ?? PreviewReceipts).Where(sale => sale.Receipt.Contains(query, StringComparison.OrdinalIgnoreCase)).Take(5).ToArray();
         RecentSales.ItemsSource = matches;
         NoReceipts.Visibility = matches.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateReceiptRowHeight();

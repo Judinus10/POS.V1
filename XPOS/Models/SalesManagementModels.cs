@@ -1,6 +1,9 @@
 namespace Xpos.UI.Models;
 
-public record SaleProductSnapshot(int LineKey,string Barcode,string Sku);
+public record SaleProductSnapshot(int LineKey,string Barcode,string Sku)
+{
+    public decimal? UnitCost { get; init; }
+}
 public record SalePaymentSnapshot(string Method,decimal Amount,string? Reference=null);
 public record SalesAccess(PosPlan Plan,string Operator,bool IsManager=false,string BranchId="local",bool BranchAuthorized=false)
 {

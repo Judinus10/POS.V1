@@ -12,7 +12,7 @@ public sealed partial class ReportsView
     private void UpdateTrendGroupingOptions()
     {
         var days=(end.Date-start.Date).Days+1;
-        var options=days==1?new[]{"Auto","Hourly"}:days<=7?new[]{"Auto","Daily"}:days<=90?new[]{"Auto","Weekly"}:new[]{"Auto","Weekly","Monthly"};
+        var options=days==1?new[]{"Auto","Hourly"}:days<=7?new[]{"Auto","Daily"}:days<=31?new[]{"Auto","Daily","Weekly"}:days<=90?new[]{"Auto","Weekly"}:new[]{"Auto","Weekly","Monthly"};
         var current=Value(trendGrouping);changingTrendOptions=true;trendGrouping.ItemsSource=options;trendGrouping.SelectedItem=options.Contains(current)?current:"Auto";changingTrendOptions=false;
         trendGrouping.Width=96;TuneFilter(trendGrouping,"Chart grouping");
     }
@@ -55,7 +55,7 @@ public sealed partial class ReportsView
     {
         var from=point.At<start?start:point.At;var to=point.Through>end.Date.AddDays(1).AddTicks(-1)?end.Date.AddDays(1).AddTicks(-1):point.Through;
         string period=point.At.Date==to.Date?from.ToString("dd MMM yyyy",CultureInfo.InvariantCulture):$"{from:dd MMM yyyy} – {to:dd MMM yyyy}";
-        if(Value(trendGrouping)=="Hourly"||Value(trendGrouping)=="Auto"&&(end.Date-start.Date).Days==0)period=point.At.ToString("dd MMM yyyy, hh:mm tt",CultureInfo.InvariantCulture);
+        if(point.Through-point.At<TimeSpan.FromHours(1))period=point.At.ToString("dd MMM yyyy, hh:mm tt",CultureInfo.InvariantCulture);
         var stack=new StackPanel();stack.Children.Add(Text(period,13,true));foreach(var row in new[]{("Gross Sales",Money(point.Gross)),("Discounts",Money(point.Discounts)),("Refunds",Money(point.Refunds)),("Net Sales",Money(point.Net)),("Transactions",point.Transactions.ToString("N0",CultureInfo.InvariantCulture))}){var line=new DockPanel();var value=Text(row.Item2,12,true);DockPanel.SetDock(value,Dock.Right);line.Children.Add(value);line.Children.Add(Text(row.Item1,12));stack.Children.Add(line);}return new Border{Child=stack,Padding=new Thickness(10),Background=Brushes.White,BorderBrush=Paint("#D8DEE5"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6)};
     }
 }

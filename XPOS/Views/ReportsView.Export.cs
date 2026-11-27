@@ -15,19 +15,19 @@ public sealed partial class ReportsView
     private ReportTable? ExportTable()=>table==null?null:table with{Rows=visibleRows};
     private void Export()
     {
-        var selected=ExportTable();if(selected==null||data==null)return;
+        var selected=ExportTable();if(selected==null||data==null||data.Source.IsPreview)return;
         var name=ReportingEngine.Names[selectedReport].Replace(" ","");var dialog=new SaveFileDialog{Filter="CSV files (*.csv)|*.csv",FileName=$"XPOS_{name}_{data.Filter.From:yyyy-MM-dd}_{data.Filter.To:yyyy-MM-dd}.csv",AddExtension=true};if(dialog.ShowDialog()!=true)return;
-        try{File.WriteAllText(dialog.FileName,ReportingEngine.Csv(selected),new UTF8Encoding(false));}catch(Exception e){Ui.Notice("Could not export: "+e.Message);}
+        try{File.WriteAllText(dialog.FileName,ReportingEngine.Csv(selected)+"\r\n\r\n"+CustomerRules.CsvCell($"Report period: {data.Filter.From:yyyy-MM-dd} to {data.Filter.To:yyyy-MM-dd}; Zone: {data.Source.Zone.Id}; Payment: {data.Filter.Payment}; Cashier: {data.Filter.Cashier}; Category: {data.Filter.Category}; Status: {data.Filter.Status}; Search: {data.Filter.Search}; Stock: {data.Filter.Stock}; Offer: {data.Filter.OfferType}; Estimate: {data.Filter.EstimateCosts}")+"\r\n"+CustomerRules.CsvCell(selected.Note),new UTF8Encoding(false));}catch(Exception e){Ui.Notice("Could not export: "+e.Message);}
     }
     private void Print()
     {
-        var selected=ExportTable();if(selected==null||data==null)return;
+        var selected=ExportTable();if(selected==null||data==null||data.Source.IsPreview)return;
         try
         {
             var dialog=new PrintDialog();if(selected.Headers.Length>=6){var ticket=dialog.PrintTicket??new System.Printing.PrintTicket();ticket.PageOrientation=System.Printing.PageOrientation.Landscape;dialog.PrintTicket=ticket;}if(dialog.ShowDialog()!=true)return;
             if(dialog.PrintableAreaWidth<400)throw new InvalidOperationException("Select an A4/Letter printer or Microsoft Print to PDF for reports, rather than an 80 mm receipt printer.");
             if(dialog.PrintQueue==null||dialog.PrintQueue.IsOffline)throw new InvalidOperationException("The selected report printer is unavailable.");
-            string shop="XPOS Grocery";var settings=Path.Combine(LocalPosStore.DirectoryPath,"settings.json");if(File.Exists(settings)){using var json=JsonDocument.Parse(File.ReadAllText(settings));if(json.RootElement.TryGetProperty("Name",out var n)&&n.GetString() is {Length:>0} actual)shop=actual;}
+            string shop=data.Source.ShopName;
             var f=data.Filter;string metadata=$"{f.From:dd MMM yyyy} – {f.To:dd MMM yyyy} · Generated {ReportingEngine.Local(DateTimeOffset.UtcNow,data.Source.Zone):dd MMM yyyy HH:mm} ({data.Source.Zone.Id})\nPayment: {f.Payment}; Cashier: {f.Cashier}; Category: {f.Category}; Status: {f.Status}; Branch: {f.Branch}; Product: {f.Search}; Stock: {f.Stock}; Offer: {f.OfferType}; Cost estimate: {f.EstimateCosts}\nGross {Money(data.Totals.Gross)} · Discounts {Money(data.Totals.Discounts)} · Paid refunds {Money(data.Totals.Refunds)} · Net period activity {Money(data.Totals.Net)}\n{selected.Note}";
             var paginator=new ReportPaginator(selected,shop+" · "+ReportingEngine.Names[selectedReport],metadata,new Size(dialog.PrintableAreaWidth,dialog.PrintableAreaHeight),FontFamily);
             dialog.PrintDocument(paginator,"XPOS "+ReportingEngine.Names[selectedReport]);

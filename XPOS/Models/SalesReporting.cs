@@ -12,15 +12,16 @@ internal static class SalesReporting
             (status=="All Statuses"||state.Status(sale)==status)&&(key.Length==0||text.Any(s=>s.Contains(key,StringComparison.OrdinalIgnoreCase))||
                 sale.Pricing.Lines.Any(l=>l.Name.Contains(key,StringComparison.OrdinalIgnoreCase)||l.Barcode.Contains(key,StringComparison.OrdinalIgnoreCase))||sale.Products.Any(p=>p.Sku.Contains(key,StringComparison.OrdinalIgnoreCase)||p.Barcode.Contains(key,StringComparison.OrdinalIgnoreCase)));
     }
-    internal static SalesMetrics Metrics(SalesLedgerSnapshot state,IEnumerable<CompletedReceipt> eligible,DateTime from,DateTime to)
+    internal static SalesMetrics Metrics(SalesLedgerSnapshot state,IEnumerable<CompletedReceipt> eligible,DateTime from,DateTime to,TimeZoneInfo? zone=null)
     {
+        DateTime Day(DateTimeOffset at)=>zone==null?at.Date:ReportingEngine.Local(at,zone).Date;
         var scope=eligible.Where(s=>!state.IsVoided(s)).ToArray();var ids=scope.Select(s=>s.OperationId).ToHashSet();
-        var sales=scope.Where(s=>s.At.Date>=from.Date&&s.At.Date<=to.Date).ToArray();
+        var sales=scope.Where(s=>Day(s.At)>=from.Date&&Day(s.At)<=to.Date).ToArray();
         var returnIds=state.Management.Returns.Where(r=>ids.Contains(r.SaleId)).Select(r=>r.Id).ToHashSet();
-        var refunds=state.Management.Payments.Where(p=>returnIds.Contains(p.ReturnId)&&p.At.Date>=from.Date&&p.At.Date<=to.Date).Sum(p=>p.Amount);
+        var refunds=state.Management.Payments.Where(p=>returnIds.Contains(p.ReturnId)&&Day(p.At)>=from.Date&&Day(p.At)<=to.Date).Sum(p=>p.Amount);
         var gross=sales.Sum(s=>s.Pricing.Total);return new(gross,sales.Length,refunds,gross-refunds,sales.Sum(s=>s.Pricing.Discount));
     }
-    internal static decimal CashRefunds(SalesLedgerSnapshot state,DateTime day)=>state.Management.Payments.Where(p=>p.BranchId=="local"&&p.At.Date==day.Date).Sum(p=>p.CashAmount());
+    internal static decimal CashRefunds(SalesLedgerSnapshot state,DateTime day,TimeZoneInfo? zone=null)=>state.Management.Payments.Where(p=>p.BranchId=="local"&&(zone==null?p.At.Date:ReportingEngine.Local(p.At,zone).Date)==day.Date).Sum(p=>p.CashAmount());
     internal static ReportSaleLine[] ActivityLines(SalesLedgerSnapshot state,CompletedReceipt[] eligible,DateTime from,DateTime to)
     {
         var active=eligible.Where(s=>!state.IsVoided(s)).ToDictionary(s=>s.OperationId);
