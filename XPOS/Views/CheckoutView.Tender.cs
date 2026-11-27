@@ -74,6 +74,7 @@ public partial class CheckoutView
             lines.Add("Total: "+Money(sale.Pricing.Total));
             if(prefs.Enabled("receipt_payment",true))foreach(var part in sale.Payments)lines.Add(part.Method+": "+Money(part.Amount)+(part.Reference==null?"":" · Ref: "+part.Reference));
             if(prefs.Enabled("receipt_change",true)&&sale.CashReceived.HasValue)lines.Add("Cash received: "+Money(sale.CashReceived.Value)+" · Change: "+Money(sale.ChangeGiven??0));
+            if(prefs.Enabled("receipt_loyalty")&&sale.LoyaltyPointsEarned.HasValue)lines.Add($"Points earned: {sale.LoyaltyPointsEarned:N0} · Balance at sale: {sale.LoyaltyBalanceAfter:N0}");
             lines.AddRange(ReceiptPreferences.Footer(prefs));
             ReceiptPrintJob.Print(prefs,sale.Code,lines);
         }

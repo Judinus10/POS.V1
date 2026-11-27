@@ -12,7 +12,7 @@ namespace Xpos.UI.Views;
 
 public sealed class CustomerMessagingView : UserControl
 {
-    private const string DefaultMessage = "Hi {{name}},\n\nThank you for shopping with XPOS Grocery!\nYou have {{points}} loyalty points available.";
+    private const string DefaultMessage = "Hi {{name}},\n\nThank you for shopping with us!\nYou have {{points}} loyalty points available.";
     private readonly CustomerStore store;
     private readonly StackPanel body = new();
     private readonly TextBox message = new()
@@ -51,14 +51,15 @@ public sealed class CustomerMessagingView : UserControl
 
     private Customer[] Contacts()
     {
-        var purchases = store.Data.Purchases.ToLookup(item => item.CustomerId);
-        return store.Data.Customers.Where(item => item.Active && item.AllowMessages &&
+        var snapshot=store.Data;
+        var purchases = snapshot.Purchases.Where(p=>!CustomerDetailsData.IsPreview(p.Receipt)).ToLookup(item => item.CustomerId);
+        return snapshot.Customers.Where(item => item.Active && item.AllowMessages &&
             CustomerStore.Digits(item.Phone).Length is >= 7 and <= 15 &&
             item.Phone.StartsWith('+') && !CustomerStore.Digits(item.Phone).StartsWith('0'))
             .Where(item => audience switch
             {
                 1 => purchases[item.Id].Any(),
-                2 => purchases[item.Id].Any(purchase => purchase.Points > 0),
+                2 => CustomerStore.CustomerBalance(snapshot,item.Id)>0,
                 _ => true
             }).OrderBy(item => item.Name).ToArray();
     }
@@ -81,10 +82,11 @@ public sealed class CustomerMessagingView : UserControl
             return;
         }
 
-        var people = store.Data.Customers;
-        var purchases = store.Data.Purchases;
+        var snapshot=store.Data;
+        var people = snapshot.Customers;
+        var purchases = snapshot.Purchases.Where(p=>!CustomerDetailsData.IsPreview(p.Receipt)).ToArray();
         var withPurchases = purchases.Select(p => p.CustomerId).ToHashSet();
-        var withPoints = purchases.Where(p => p.Points > 0).Select(p => p.CustomerId).ToHashSet();
+        var withPoints = people.Where(p=>CustomerStore.CustomerBalance(snapshot,p.Id)>0).Select(p=>p.Id).ToHashSet();
         var recipients = new StackPanel();
         recipients.Children.Add(Text("Select Customers", 18, true));
         var groups = new[]
@@ -231,26 +233,24 @@ public sealed class CustomerMessagingView : UserControl
     {
         try
         {
-            var points = store.Data.Purchases.Where(item => item.CustomerId == person.Id).Sum(item => (long)item.Points);
-            var content = System.Text.RegularExpressions.Regex.Replace(message.Text.Trim(), @"\{\{(name|points)\}\}",
-                match => match.Groups[1].Value == "name" ? person.Name : points.ToString("N0"));
+            var draft=store.PrepareMessage(person.Id,whatsapp?"WhatsApp":"SMS",message.Text);
+            var content=draft.Content;
             if (whatsapp)
             {
-                var url = $"https://wa.me/{CustomerStore.Digits(person.Phone)}?text={Uri.EscapeDataString(content)}";
+                var url = $"https://wa.me/{CustomerStore.Digits(draft.Phone)}?text={Uri.EscapeDataString(content)}";
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
             }
             else
             {
-                Clipboard.SetText($"To: {person.Phone}{Environment.NewLine}{Environment.NewLine}{content}");
+                Clipboard.SetText($"To: {draft.Phone}{Environment.NewLine}{Environment.NewLine}{content}");
             }
         }
-        catch (Exception error) when (error is Win32Exception or InvalidOperationException or ExternalException)
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException or ExternalException or System.IO.IOException or UnauthorizedAccessException)
         {
             Ui.Notice($"Could not prepare the message. {error.Message}");
             return false;
         }
 
-        CustomersView.TrySave(() => store.RecordMessageDraft(whatsapp ? "WhatsApp" : "SMS", person.Name));
         return true;
     }
 

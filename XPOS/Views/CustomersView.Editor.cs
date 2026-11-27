@@ -17,6 +17,7 @@ public sealed partial class CustomersView
         var status = new ComboBox { ItemsSource = new[] { "Active", "Inactive" }, SelectedIndex = existing?.Active == false ? 1 : 0 };
         var address = new TextBox { Text = existing?.Address ?? "", ToolTip = "Address (optional)" };
         var consent = new ComboBox { ItemsSource = new[] { "Not opted in", "Opted in" }, SelectedIndex = existing?.AllowMessages == true ? 1 : 0 };
+        var groups = new TextBox { Text = string.Join(", ",existing?.Groups ?? []), ToolTip = "Comma-separated group names" };
         var errors = new Dictionary<string,TextBlock>();
         StackPanel Field(string key, string label, Control control)
         {
@@ -31,6 +32,7 @@ public sealed partial class CustomersView
             Field("address", "Address (optional)", address), Field("consent", "Promotional Messaging Consent", consent));
         fields.Margin = new Thickness(0, 14, 0, 0); panel.Children.Add(fields);
         var notes = new TextBox { Text = existing?.Notes ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 62 };
+        panel.Children.Add(Field("groups", "Customer Groups (comma-separated)", groups));
         panel.Children.Add(Field("notes", "Notes (optional)", notes)); notes.Height = 62;
         panel.Children.Add(Text("Local phones such as 077 123 4567 and international numbers such as +94 77 123 4567 are accepted.", 12, color: Muted));
         var feedback = Text("", 13, color: Paint("#AD2325")); feedback.TextWrapping = TextWrapping.Wrap; panel.Children.Add(feedback);
@@ -38,7 +40,7 @@ public sealed partial class CustomersView
         {
             foreach (var error in errors.Values) error.Visibility = Visibility.Collapsed;
             var person = new Customer(existing?.Id ?? Guid.NewGuid(), name.Text.Trim(), phone.Text.Trim(), email.Text.Trim(), notes.Text,
-                consent.SelectedIndex == 1) { Address = address.Text.Trim(), Active = status.SelectedIndex == 0, JoinedAt = existing == null ? DateTime.Now : existing.JoinedAt };
+                consent.SelectedIndex == 1) { Address = address.Text.Trim(), Active = status.SelectedIndex == 0, JoinedAt = existing == null ? DateTime.Now : existing.JoinedAt, Groups = groups.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) };
             var invalid = CustomerRules.Validate(person);
             if (store.Data.Customers.Any(p => p.Id != person.Id && CustomerRules.SamePhone(p.Phone, person.Phone)))
                 invalid["phone"] = "That phone number is already assigned to a customer.";

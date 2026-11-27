@@ -217,6 +217,33 @@ try
     Check(new SqlitePosStore(inventoryFolder).Read(d => d.Get("promotion-audit-v1", () => Array.Empty<PromotionChange>())).Length == 2, "Offer audit not persisted");
     reopenedAuth.SignOut(); Denied(() => PromotionStore.History(coupon.Id));
     Console.WriteLine("Phase 6 promotion checks passed.");
+    var loyaltyId=Guid.NewGuid(); var now=DateTime.Now;
+    var loyaltySample=new CustomerData([], [new(loyaltyId,"RCP-1",now.AddDays(-20),1000,10,"Rice"),new(loyaltyId,"RCP-2",now.AddDays(-2),500,5,"Rice"),new(loyaltyId,"DEMO-1",now.AddDays(-1),900,9,"Sample")],100,1)
+    { LoyaltyHistory=[new(Guid.NewGuid(),loyaltyId,now.AddDays(-20),"RCP-1","Earned",10,10,Guid.NewGuid()){ExpiresAt=now.AddDays(-10)},new(Guid.NewGuid(),loyaltyId,now.AddDays(-15),"LOY-1","Redeemed",-4,6,Guid.Empty)] };
+    Check(CustomerStore.CustomerBalance(loyaltySample,loyaltyId,now.AddDays(-12))==6,"FIFO reward balance incorrect");
+    Check(CustomerStore.CustomerBalance(loyaltySample,loyaltyId,now)==5 && CustomerStore.ExpiredPoints(loyaltySample,loyaltyId)==6,"Expiry or demo exclusion incorrect");
+    Denied(()=>storeCustomer.AdjustPoints(loyaltyId,1,"Unauthorized",Guid.NewGuid()));
+    Denied(()=>storeCustomer.PrepareMessage(loyaltyId,"SMS","Hello"));
+    Check(reopenedAuth.SignIn("owner","Recovered-owner-password-123"),"Owner customer login failed");
+    storeCustomer.SetLoyalty(true,100,false,90);
+    var loyaltyCustomer=new Customer(loyaltyId,"Loyalty Test","077 123 4567","","",true){Groups=["VIP"," vip "]};
+    storeCustomer.SaveCustomer(loyaltyCustomer);
+    Denied(()=>storeCustomer.SaveCustomer(loyaltyCustomer with{Id=Guid.NewGuid(),Phone="+94771234567"}));
+    Check(CustomerStore.Groups(storeCustomer.Data).Single(g=>g.Name=="VIP").Members.Contains(loyaltyId),"Group membership missing");
+    var adjustment=Guid.NewGuid(); storeCustomer.AdjustPoints(loyaltyId,50,"Opening credit",adjustment);
+    storeCustomer.AdjustPoints(loyaltyId,50,"Opening credit",adjustment);
+    Denied(()=>storeCustomer.AdjustPoints(loyaltyId,51,"Opening credit",adjustment));
+    Denied(()=>storeCustomer.AdjustPoints(loyaltyId,-51,"Excess redemption",Guid.NewGuid(),true));
+    storeCustomer.AdjustPoints(loyaltyId,-20,"Non-cash gift",Guid.NewGuid(),true);
+    Check(CustomerStore.CustomerBalance(storeCustomer.Data,loyaltyId)==30,"Point adjustment balance incorrect");
+    var draft=storeCustomer.PrepareMessage(loyaltyId,"SMS","Hello {{name}}, {{points}} points");
+    Check(draft.Phone=="+94771234567" && draft.Content.Contains("30 points"),"Message personalization incorrect");
+    storeCustomer.SaveCustomer(loyaltyCustomer with{AllowMessages=false});
+    Denied(()=>storeCustomer.PrepareMessage(loyaltyId,"SMS","Hello"));
+    Denied(()=>storeCustomer.DeleteCustomer(loyaltyId));
+    Check(new SqlitePosStore(inventoryFolder).Read(d=>d.Get("customers",()=>new CustomerData([],[],100,1))).LoyaltyHistory.Count(l=>l.CustomerId==loyaltyId)==2,"Loyalty records not persisted or duplicated");
+    reopenedAuth.SignOut();
+    Console.WriteLine("Phase 7 loyalty and customer checks passed.");
 
 
 }

@@ -113,7 +113,7 @@ internal static class PromotionStore
         {
         CustomerId = customer, Payment = payment, Coupons = coupons.Select(PricingEngine.NormalizeCoupon).Distinct().ToArray(),
         LoyaltyMember = customer.HasValue && s.Customers.LoyaltyEnabled,
-        FirstPurchase = customer.HasValue && !s.Customers.Purchases.Any(p => p.CustomerId == customer),
+        FirstPurchase = customer.HasValue && !s.Customers.Purchases.Any(p => p.CustomerId == customer && !p.Receipt.StartsWith("DEMO-",StringComparison.OrdinalIgnoreCase)),
         Birthday = s.Identities.FirstOrDefault(i => i.CustomerId == customer)?.Birthday, Redemptions = s.Usage
         // No payment provider exists: generic Card is deliberately never treated as verified bank evidence.
         };

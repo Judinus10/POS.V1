@@ -82,8 +82,8 @@ internal static class SalesManagementStore
         var allReturned=sale.Pricing.Lines.All(l=>state.Returned(sale.OperationId,l.Key)+returned.Lines.Where(x=>x.LineKey==l.Key).Sum(x=>x.Quantity)>=l.Quantity);
         var target=allReturned?purchase.Points:sale.Pricing.Total==0?0:(long)decimal.Floor(purchase.Points*cumulative/sale.Pricing.Total);
         var already=-state.Customers.LoyaltyHistory.Where(l=>l.CustomerId==id&&l.Operation=="Return adjustment"&&l.SaleOperationId==sale.OperationId).Sum(l=>l.Change);
-        var balance=CustomerStore.CustomerBalance(state.Customers,id);var reverse=Math.Min(Math.Max(0,target-already),Math.Max(0,balance));if(reverse==0)return;
-        var ledger=new LoyaltyTransaction(Guid.NewGuid(),id,returned.At.DateTime,returned.Reference,"Return adjustment",-reverse,balance-reverse,sale.OperationId);
+        var balance=CustomerStore.CustomerBalance(state.Customers,id,DateTime.Now);var reverse=Math.Min(Math.Max(0,target-already),Math.Max(0,balance));if(reverse==0)return;
+        var ledger=new LoyaltyTransaction(Guid.NewGuid(),id,DateTime.Now,returned.Reference,"Return adjustment",-reverse,balance-reverse,sale.OperationId) { Operator = LocalPosStore.CurrentOperator, Reason = "Return " + returned.Reference };
         d.Set("customers",state.Customers with{LoyaltyHistory=[..state.Customers.LoyaltyHistory,ledger]});
     }
     internal static RefundPayment SettlePending(Guid returnId,Guid operation,string reference,bool externallyConfirmed,SalesAccess access)

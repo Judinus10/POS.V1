@@ -45,10 +45,14 @@ public static class CustomerRules
     public static Dictionary<string,string> Validate(Customer customer)
     {
         var errors = new Dictionary<string,string>();
-        if (string.IsNullOrWhiteSpace(customer.Name)) errors["name"] = "Enter the customer name.";
+        if (string.IsNullOrWhiteSpace(customer.Name) || customer.Name.Trim().Length > 150) errors["name"] = "Enter a customer name of up to 150 characters.";
+        if (customer.Id == Guid.Empty) errors["name"] = "Invalid customer identifier.";
+        if (customer.Notes.Length > 2000) errors["notes"] = "Notes cannot exceed 2,000 characters.";
+        if (customer.Address.Length > 500) errors["address"] = "Address cannot exceed 500 characters.";
+        if (customer.Groups.Length > 20 || customer.Groups.Any(g => string.IsNullOrWhiteSpace(g) || g.Trim().Length > 50 || g.Contains(','))) errors["groups"] = "Use up to 20 group names, each up to 50 characters.";
         try { NormalizePhone(customer.Phone); } catch (ArgumentException e) { errors["phone"] = e.Message; }
         var email = customer.Email.Trim();
-        if (email.Length > 0 && (!MailAddress.TryCreate(email, out var parsed) ||
+        if (email.Length > 254 || email.Length > 0 && (!MailAddress.TryCreate(email, out var parsed) ||
             !string.Equals(parsed.Address, email, StringComparison.OrdinalIgnoreCase))) errors["email"] = "Enter a valid email address.";
         return errors;
     }

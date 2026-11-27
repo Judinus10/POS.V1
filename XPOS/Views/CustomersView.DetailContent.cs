@@ -45,6 +45,7 @@ public sealed partial class CustomersView
             Field("Email", person.Email), Field("Status", person.Active ? "Active" : "Inactive"),
             Field("Messaging Consent", person.AllowMessages ? "Opted in" : "Not opted in"),
             Field("Registration Date", person.JoinedAt?.ToString("dd MMM yyyy") ?? "Not recorded")));
+        body.Children.Add(Field("Customer Groups", string.Join(", ",person.Groups), "No groups"));
         body.Children.Add(Field("Address", person.Address));
         body.Children.Add(Field("Notes", person.Notes, "No notes"));
         return Scroll(body);
@@ -80,6 +81,8 @@ public sealed partial class CustomersView
     {
         var root = new DockPanel();
         var history = CustomerDetailsData.Loyalty(data, customer);
+        var expired=CustomerStore.ExpiredPoints(data,customer);
+        if(expired>0) { var note=Text($"Expired points (derived from earning dates and FIFO usage): {expired:N0}",12,color:Muted);note.TextWrapping=TextWrapping.Wrap;Dock(root,note); }
         if (history.Any(p => p.Balance == null))
         {
             var note = Text("Earlier earnings are recorded, but their running balances were not saved (—).", 12, color: Muted);
@@ -92,8 +95,9 @@ public sealed partial class CustomersView
             var change = Right(item.Change.ToString("+0;-0;0"));
             change.Foreground = item.Change < 0 || item.Operation == "Redeemed" ? Paint("#AD2325") : item.Change > 0 ? Green : Muted;
             change.FontWeight = FontWeights.SemiBold;
-            return TableRow(widths, false, $"{item.At:dd MMM yyyy, hh:mm tt}", item.Reference, item.Operation,
+            var row=TableRow(widths, false, $"{item.At:dd MMM yyyy, hh:mm tt}", item.Reference, item.Operation,
                 change, Right(item.Balance?.ToString("N0") ?? "—"));
+            row.ToolTip=item.Details;return row;
         }, "No loyalty transactions are recorded for this customer."));
         return root;
     }

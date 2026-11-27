@@ -18,6 +18,7 @@ public sealed partial class SalesView
         lines.Add("Subtotal: "+Money(sale.Pricing.Subtotal)); if(p.Enabled("receipt_item_discount",true)) lines.Add("Product Discounts: "+Money(sale.Pricing.ItemDiscount)); if(p.Enabled("receipt_bill_discount",true)) lines.Add("Bill Discounts: "+Money(sale.Pricing.BillDiscount)); lines.Add("Original Total: "+Money(sale.Pricing.Total)); if(p.Enabled("receipt_payment",true)) { lines.Add("Payment: "+sale.Payment); foreach(var part in sale.Payments)lines.Add(part.Method+": "+Money(part.Amount)+(part.Reference==null?"":" · Ref: "+part.Reference)); }
         if(sale.TaxRate>0&&p.Enabled("receipt_tax",true))lines.Add($"{sale.TaxName} ({sale.TaxRate:0.##}% included): {Money(sale.Tax)}");
         if(p.Enabled("receipt_change",true)&&sale.CashReceived.HasValue)lines.Add("Cash Received: "+Money(sale.CashReceived.Value)+" · Change: "+Money(sale.ChangeGiven??0));
+        if(p.Enabled("receipt_loyalty")&&sale.LoyaltyPointsEarned.HasValue)lines.Add($"Points earned: {sale.LoyaltyPointsEarned:N0} · Balance at sale: {sale.LoyaltyBalanceAfter:N0}");
         lines.Add("Returns processed later: "+Money(ledger.Refunded(sale.OperationId)));lines.Add("Pending refunds: "+Money(ledger.Pending(sale.OperationId)));lines.AddRange(ReceiptPreferences.Footer(p)); PrintText(sale.Code+" Copy",lines);
     }
     private void PrintReturn(SaleReturn returned)

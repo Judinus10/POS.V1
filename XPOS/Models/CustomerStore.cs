@@ -52,7 +52,7 @@ public sealed partial class CustomerStore
             return updated;
         });
         failed = false;
-        Changed?.Invoke();
+        NotifyChanged();
     }
 
     public void SaveCustomer(Customer customer)
@@ -61,26 +61,26 @@ public sealed partial class CustomerStore
         var errors = CustomerRules.Validate(customer);
         if (errors.Count > 0) throw new InvalidOperationException(errors.First().Value);
         var normalized = customer with { Name = customer.Name.Trim(), Phone = CustomerRules.NormalizePhone(customer.Phone),
-            Email = customer.Email.Trim(), Address = customer.Address.Trim() };
+            Email = customer.Email.Trim(), Address = customer.Address.Trim(), Groups = customer.Groups.Select(g=>g.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
         Change(current =>
         {
             if (current.Customers.Any(item => item.Id != normalized.Id && CustomerRules.SamePhone(item.Phone, normalized.Phone)))
                 throw new InvalidOperationException("That phone number is already assigned to a customer.");
+            var prior = current.Customers.FirstOrDefault(item=>item.Id==normalized.Id);
+            var saved = normalized with { JoinedAt = prior == null ? DateTime.Now : prior.JoinedAt };
             return current with { Customers = current.Customers.Any(item => item.Id == normalized.Id)
-                ? current.Customers.Select(item => item.Id == normalized.Id ? normalized : item).ToArray()
-                : [.. current.Customers, normalized] };
+                ? current.Customers.Select(item => item.Id == saved.Id ? saved : item).ToArray()
+                : [.. current.Customers, saved] };
         });
     }
 
     public void SetSpendPerPoint(decimal amount) => SetLoyalty(amount > 0, amount, Data.RoundPointsToNearest);
-    public void SetLoyalty(bool enabled, decimal amount, bool roundToNearest)
+    public void SetLoyalty(bool enabled, decimal amount, bool roundToNearest, int? expiryDays = null)
     {
         OperationAccess.Require(Permission.Settings);
-        if (amount < 0 || (enabled && amount == 0)) throw new InvalidOperationException("Enter an amount greater than zero to enable points.");
-        Change(current => current with { SpendPerPoint = amount, LoyaltyEnabled = enabled, RoundPointsToNearest = roundToNearest });
+        if (!PaymentRules.IsMoney(amount) || amount > 1_000_000 || (enabled && amount == 0) || expiryDays is < 0 or > 3650) throw new InvalidOperationException("Use a valid earning amount and expiry of 0–3650 days.");
+        Change(current => current with { SpendPerPoint = amount, LoyaltyEnabled = enabled, RoundPointsToNearest = roundToNearest, PointsExpiryDays = expiryDays ?? current.PointsExpiryDays });
     }
-    public void RecordMessageDraft(string channel, string recipient) { OperationAccess.Require(Permission.Messaging); Change(current => current with
-        { MessageDrafts = [.. current.MessageDrafts, new CustomerMessageDraft(DateTime.Now, channel, recipient)] }); }
 
     public int CompleteSale(Guid? customer, decimal total, string items, int? itemCount = null,
         IReadOnlyList<StockSaleLine>? stockLines = null, Guid? operationId = null, bool applyInventory = true, string? paymentMethod = null, SaleQuote? pricing = null, decimal? cashReceived = null, SalePaymentSnapshot[]? payments = null, TaxSnapshot? expectedTax = null, Guid? heldBillId = null, long? heldVersion = null, bool allowUnregistered = false)
@@ -130,20 +130,22 @@ public sealed partial class CustomerStore
             if(receipt<=0 || document.Get("receipts",()=>Array.Empty<CompletedReceipt>()).Any(r=>r.Number==receipt)) throw new InvalidOperationException("Receipt sequence conflict. Restore a consistent database.");
             var purchases = current.Purchases;
             var loyalty = current.LoyaltyHistory;
+            int? earnedSnapshot=null; long? balanceSnapshot=null;
             if (customer is Guid id)
             {
                 if (!current.Customers.Any(item => item.Id == id && item.Active)) throw new InvalidOperationException("Select an active customer.");
                 var earned = current.LoyaltyEnabled && current.SpendPerPoint > 0 ? total / current.SpendPerPoint : 0;
                 var points = checked((int)(current.RoundPointsToNearest ? decimal.Round(earned, 0, MidpointRounding.AwayFromZero) : decimal.Floor(earned)) + (current.LoyaltyEnabled ? pricing?.BonusPoints ?? 0 : 0));
                 var at = DateTime.Now;
-                var previousBalance = CustomerBalance(current, id);
+                var previousBalance = CustomerBalance(current, id, at);
                 if (previousBalance < 0) throw new InvalidOperationException("The stored customer points balance is invalid.");
                 var balance = checked(previousBalance + points);
+                earnedSnapshot=points;balanceSnapshot=balance;
                 if (balance < 0) throw new InvalidOperationException("Customer points cannot be negative.");
                 purchases = [.. purchases, new CustomerPurchase(id, $"RCP-{receipt:D6}", at, total, points, items)
                     { ItemCount = itemCount, PaymentMethod = paymentMethod }];
                 if (points > 0) loyalty = [.. loyalty, new LoyaltyTransaction(Guid.NewGuid(), id, at,
-                    $"RCP-{receipt:D6}", "Earned", points, balance, operation)];
+                    $"RCP-{receipt:D6}", "Earned", points, balance, operation) { Operator = LocalPosStore.CurrentOperator, ExpiresAt = current.PointsExpiryDays > 0 ? at.AddDays(current.PointsExpiryDays) : null }];
             }
             if (pricing != null)
             {
@@ -160,7 +162,7 @@ public sealed partial class CustomerStore
                 
                 document.Set("receipts",receipts.Select(r=>r.OperationId==operation?r with{CustomerName=profile?.Name,CustomerPhone=profile?.Phone,
                     Products=pricing.Lines.Select(l=>new SaleProductSnapshot(l.Key,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Barcode??l.Barcode,productData.Products.FirstOrDefault(p=>p.Id==l.ProductId)?.Sku??"")).ToArray(),
-                    Payments=tender,CashReceived=cashReceived,ChangeGiven=change,Tax=tax.Amount,TaxName=tax.Name,TaxRate=tax.Rate}:r).ToArray());
+                    Payments=tender,CashReceived=cashReceived,ChangeGiven=change,Tax=tax.Amount,TaxName=tax.Name,TaxRate=tax.Rate,LoyaltyPointsEarned=earnedSnapshot,LoyaltyBalanceAfter=balanceSnapshot}:r).ToArray());
             }
             InventoryCatalog.ApplySale(document, lines, $"RCP-{receipt:D6}", InventoryCatalog.CurrentOperator, operation, document.Contains(SettingsService.Section) ? settings.DeductStock() : applyInventory);
             var updated = current with { Purchases = purchases, LoyaltyHistory = loyalty, NextReceipt = checked(receipt + 1),
@@ -172,6 +174,12 @@ public sealed partial class CustomerStore
         failed = false;
         if (customer.HasValue && Changed is { } changed) foreach(Action subscriber in changed.GetInvocationList()) { try { subscriber(); } catch(Exception error) { System.Diagnostics.Trace.TraceError("Post-sale refresh failed: {0}",error); } }
         return result.Receipt;
+    }
+
+    private void NotifyChanged()
+    {
+        if(Changed is not { } changed)return;
+        foreach(Action subscriber in changed.GetInvocationList()) { try { subscriber(); } catch(Exception error) { System.Diagnostics.Trace.TraceError("Customer refresh failed: {0}",error); } }
     }
 
     public static string Digits(string phone) => new(phone.Where(character => character is >= '0' and <= '9').ToArray());

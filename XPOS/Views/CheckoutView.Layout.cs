@@ -194,7 +194,7 @@ public partial class CheckoutView
         var customerName = selectedCustomer is null ? "" : $"   |   {selectedCustomer.Name}";
         receiptLabel.Text = $"Receipt: RCP-{customerSnapshot.NextReceipt:D6}   |   Cashier: {App.Auth.Current?.Username}{customerName}";
         if (customerButton is not null)
-            customerButton.ToolTip = selectedCustomer?.Name ?? "Attach a customer to this bill";
+            customerButton.ToolTip = selectedCustomer is null ? "Attach a customer to this bill" : $"{selectedCustomer.Name} · {CustomerStore.CustomerBalance(customerSnapshot, selectedCustomer.Id):N0} available points";
         cartRows.Children.Clear();
         var groups = cart.GroupBy(item => item.Id).ToArray();
         for (var index = 0; index < groups.Length; index++)

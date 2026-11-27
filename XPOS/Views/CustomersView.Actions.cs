@@ -23,6 +23,7 @@ public sealed partial class CustomersView
         Item("View Customer Details", People, () => ShowDetails(person, 0));
         Item("Purchase History", Cart, () => ShowDetails(person, 1));
         Item("Loyalty History", Star, () => ShowDetails(person, 2));
+        if(person.Active) { Item("Adjust Points", Star, ()=>ChangePoints(person,false)); Item("Redeem Non-cash Reward", Star, ()=>ChangePoints(person,true)); }
         menu.Items.Add(new Separator { Style = (Style)FindResource("ProductMenuSeparator") });
         Item(person.Active ? "Deactivate" : "Activate", People, () => ChangeStatus(person));
         var more = Action("", () => { }, "M 12,3 V 5 M 12,11 V 13 M 12,19 V 21");
@@ -31,6 +32,23 @@ public sealed partial class CustomersView
         more.Click += (_, _) => { menu.PlacementTarget = more; menu.Placement = PlacementMode.Bottom; menu.IsOpen = true; };
         edit.Margin = new Thickness(0, 0, 6, 0); remove.Margin = new Thickness(0, 0, 6, 0);
         return Horizontal(edit, remove, more);
+    }
+
+    private void ChangePoints(Customer person,bool reward)
+    {
+        var panel=new StackPanel();
+        panel.Children.Add(Text($"Available points: {CustomerStore.CustomerBalance(store.Data,person.Id):N0}",16,true));
+        panel.Children.Add(Text(reward?"Enter points for a non-cash reward already agreed with the customer. This does not change any bill.":"Enter a signed point amount (positive to add, negative to deduct).",13));
+        var amount=new TextBox{Margin=new Thickness(0,10,0,10)};panel.Children.Add(amount);
+        panel.Children.Add(Text("Reason / reward description (required)",14));
+        var reason=new TextBox{MaxLength=250,Margin=new Thickness(0,5,0,10)};panel.Children.Add(reason);
+        var feedback=Text("",13,color:Paint("#AD2325"));panel.Children.Add(feedback);
+        var operation=Guid.NewGuid();
+        CustomerModal(reward?"Redeem Non-cash Reward":"Adjust Loyalty Points",panel,"Confirm",()=>
+        {
+            if(!long.TryParse(amount.Text,out var points)||points==0||reward&&points<0){feedback.Text="Enter a valid point amount.";return false;}
+            return TrySave(()=>store.AdjustPoints(person.Id,reward?-points:points,reason.Text,operation,reward));
+        });
     }
 
     private void ChangeStatus(Customer selected)

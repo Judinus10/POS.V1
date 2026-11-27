@@ -71,6 +71,11 @@ public sealed partial class SettingsView
         nearest.Checked += (_, _) => UpdateExample();
         down.Checked += (_, _) => UpdateExample();
         UpdateExample();
+        choices.Children.Add(Label("Points expiry (days, 0 = never)", 16, true));
+        var expiry=Input(profile.PointsExpiryDays.ToString(CultureInfo.CurrentCulture), _=>{});
+        choices.Children.Add(expiry);
+        var policy=Label("Applies to newly earned or manually credited points only. Old points retain their original expiry. Oldest points are used first.",13);
+        policy.TextWrapping=TextWrapping.Wrap;choices.Children.Add(policy);
         page.Children.Add(Card(choices, 17));
 
         var feedback = Label("", 14, false, Green);
@@ -80,6 +85,7 @@ public sealed partial class SettingsView
             toggle.IsChecked = true;
             amount.Text = 100m.ToString("0.00", CultureInfo.CurrentCulture);
             down.IsChecked = true;
+            expiry.Text="0";
             feedback.Text = "Defaults restored in the form. Save Settings to apply.";
         }, ResetIcon);
         var save = Button("Save Settings", () =>
@@ -90,7 +96,8 @@ public sealed partial class SettingsView
                 amount.Focus();
                 return;
             }
-            if (CustomersView.TrySave(() => customerStore.SetLoyalty(enabled, value, nearest.IsChecked == true)))
+            if(!int.TryParse(expiry.Text,out var days)||days<0||days>3650){feedback.Text="Enter an expiry from 0 to 3650 days.";return;}
+            if (CustomersView.TrySave(() => customerStore.SetLoyalty(enabled, value, nearest.IsChecked == true, days)))
                 feedback.Text = "Loyalty settings saved.";
         }, Check, true);
         var buttons = CustomerUi.Horizontal(reset, save);

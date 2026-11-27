@@ -19,7 +19,7 @@ public sealed partial class OffersView
                 var customer=customers.Customers.FirstOrDefault(c=>c.Active && (rule.Customers.Length==0||rule.Customers.Contains(c.Id)) && (rule.Groups.Length==0||rule.Groups.Any(g=>g.Members.Contains(c.Id))) &&
                     (rule.Scope==OfferScope.Customer||rule.Customers.Length>0||rule.Groups.Length>0||rule.LoyaltyMember||rule.FirstPurchase||rule.Birthday||rule.Reward==RewardKind.BonusPoints));
                 var context=new PromotionContext{CustomerId=customer?.Id,Payment=rule.PaymentMethods.FirstOrDefault()??"Cash",Coupons=rule.Coupons.Take(1).Select(c=>c.Code).ToArray(),
-                    LoyaltyMember=customer!=null&&customers.LoyaltyEnabled,FirstPurchase=customer!=null&&!customers.Purchases.Any(p=>p.CustomerId==customer.Id),Birthday=identities.FirstOrDefault(i=>i.CustomerId==customer?.Id)?.Birthday,Redemptions=usage};
+                    LoyaltyMember=customer!=null&&customers.LoyaltyEnabled,FirstPurchase=customer!=null&&!customers.Purchases.Any(p=>p.CustomerId==customer.Id&&!p.Receipt.StartsWith("DEMO-",StringComparison.OrdinalIgnoreCase)),Birthday=identities.FirstOrDefault(i=>i.CustomerId==customer?.Id)?.Birthday,Redemptions=usage};
                 var quote=PricingEngine.Quote(example,0,productCatalog,new([offer],host.catalog.TimeZoneId),at,context);
                 previewSummary.Text=$"{offer.Status(now)} · "+OfferSummary(offer);
                 if(rule.Scope==OfferScope.Quantity)Help(previewBody,$"Buy {(rule.StrictThreshold?"more than":"at least")} {rule.MinimumQuantity:0.###} units to receive the configured discount.");

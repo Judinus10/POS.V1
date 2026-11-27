@@ -42,6 +42,8 @@ public record CompletedReceipt(int Number, Guid OperationId, DateTimeOffset At, 
     public decimal Tax { get; init; }
     public string? TaxName { get; init; }
     public decimal? TaxRate { get; init; }
+    public int? LoyaltyPointsEarned { get; init; }
+    public long? LoyaltyBalanceAfter { get; init; }
     public bool Voided { get; init; }
     public string Code => $"RCP-{Number:D6}";
 }

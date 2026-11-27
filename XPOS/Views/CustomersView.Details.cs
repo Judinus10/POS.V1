@@ -73,7 +73,7 @@ public sealed partial class CustomersView
             Dock(content, Text(purchases.Length == 0 ? "No completed purchases yet · Last purchase: —" : $"Last purchase: {purchases[0].At:dd MMM yyyy, hh:mm tt}", 13, color: Muted));
             if (preview.Length > 0)
             {
-                var notice = Text($"UI Preview: {preview.Length:N0} sample purchases are excluded from completed totals. Available Points includes {preview.Sum(p => (long)p.Points):N0} preview points retained in the account.", 12, color: Muted);
+                var notice = Text($"UI Preview: {preview.Length:N0} sample purchases are excluded from completed totals. Sample points are excluded from available loyalty points.", 12, color: Muted);
                 notice.TextWrapping = TextWrapping.Wrap; notice.Margin = new Thickness(0, 5, 0, 0); Dock(content, notice);
             }
             ((TabItem)tabs.Items[0]).Content = ProfileDetails(person);
