@@ -329,16 +329,6 @@ public sealed partial class SettingsView
         body.Children.Add(Label("Roles and approval requirements are enforced by the Phase 2 access policy.",13));
         page.Children.Add(Card(body,16)); page.Children.Add(ConfigPage(8)); return page;
     }
-    private Border BackupPage()
-    {
-        var body = SectionBody("Backup & Restore", "Export or restore shop settings from a JSON file", DashboardIcons.Coins);
-        var actions = new WrapPanel();
-        actions.Children.Add(Button("Export Settings", ExportSettings, DashboardIcons.Receipt, true));
-        actions.Children.Add(Button("Restore Settings", ImportSettings, ResetIcon));
-        body.Children.Add(actions);
-        return Card(body, 16);
-    }
-
     private Border LicensePage()
     {
         var body = SectionBody("License & Activation", "License information for this installation", Key);

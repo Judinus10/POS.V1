@@ -5,5 +5,6 @@
     <Project Path="Backend/Xpos.Application/Xpos.Application.csproj" />
     <Project Path="Backend/Xpos.Infrastructure/Xpos.Infrastructure.csproj" />
     <Project Path="Backend/Xpos.Foundation.Tests/Xpos.Foundation.Tests.csproj" />
+    <Project Path="Backend/Xpos.Recovery/Xpos.Recovery.csproj" />
   </Folder>
 </Solution>

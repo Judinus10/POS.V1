@@ -44,6 +44,7 @@ public partial class LoginWindow : Window
             app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
             dashboardWindow=new MainWindow(); dashboardWindow.Show(); app.MainWindow=dashboardWindow;
             app.ShutdownMode=previousShutdownMode; Close();
+            app.Dispatcher.BeginInvoke(new Action(App.RunScheduledBackup));
         }
         catch(Exception error)
         {

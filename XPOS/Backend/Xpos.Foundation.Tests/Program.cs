@@ -349,6 +349,44 @@ try
     Denied(()=>DrawerService.Open(100m));
     Console.WriteLine("Phase 9 drawer checks passed.");
     Console.WriteLine("Phase 8 returns and refund checks passed.");
+    // Phase 12: backup both stores, verify, reject malformed archive, and restore on restart.
+    var backupRoot12=Path.Combine(folder,"backup-case");
+    var environment12=new BackendEnvironment("Development",backupRoot12,true);
+    var store12=new SqlitePosStore(backupRoot12,false);
+    var auth12=new LocalAuthentication(backupRoot12);
+    _=auth12.Setup("Recovery Shop","Main","Counter","owner","Owner-backup-password-123");
+    Check(auth12.SignIn("owner","Owner-backup-password-123"),"Recovery owner sign-in failed");
+    var backup12=new Xpos.Infrastructure.Recovery.BackupService(environment12,auth12);
+    store12.Update(d=>{d.Set("backup-probe",42);return true;});
+    var imageFolder12=Path.Combine(backupRoot12,"ProductImages"); Directory.CreateDirectory(imageFolder12);
+    var image12=Guid.NewGuid().ToString("N")+".png"; File.WriteAllBytes(Path.Combine(imageFolder12,image12),[1,2,3]);
+    var archive12=Path.Combine(folder,"backup-test.zip"); backup12.Create(archive12); backup12.Verify(archive12); backup12.CheckLive();
+    var badArchive12=Path.Combine(folder,"backup-invalid.zip"); File.Copy(archive12,badArchive12);
+    using(var zip12=System.IO.Compression.ZipFile.Open(badArchive12,System.IO.Compression.ZipArchiveMode.Update)) { zip12.CreateEntry("../escape.txt"); }
+    try { backup12.Verify(badArchive12); throw new Exception("Extra archive entry accepted"); } catch(IOException) { }
+    var auto12=new PosPreferences{Values=new(){["backup_auto"]="true",["backup_frequency"]="Daily",["backup_keep"]="1"}};
+    var now12=DateTimeOffset.UtcNow; backup12.RunAutomatic(auto12,now12); backup12.RunAutomatic(auto12,now12.AddHours(1));
+    Check(Directory.GetFiles(backup12.AutomaticFolder,"*.zip").Length==1,"Automatic backup interval failed");
+    backup12.RunAutomatic(auto12,now12.AddDays(2)); Check(Directory.GetFiles(backup12.AutomaticFolder,"*.zip").Length==1 && backup12.LastAutomatic().HasValue,"Automatic retention failed");
+    store12.Update(d=>{d.Set("backup-probe",99);return true;}); File.Delete(Path.Combine(imageFolder12,image12));
+    auth12.SignOut(); Denied(()=>backup12.ScheduleRestore(archive12));
+    Check(auth12.SignIn("owner","Owner-backup-password-123"),"Recovery owner sign-in failed");
+    backup12.ScheduleRestore(archive12); Check(backup12.RestorePending,"Restore was not staged");
+    Check(store12.Read(d=>d.Get("backup-probe",0))==99,"Staging modified live sales data");
+    auth12.SignOut(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    Check(Xpos.Infrastructure.Recovery.BackupService.ApplyPending(environment12),"Pending restore not applied");
+    Check(!Xpos.Infrastructure.Recovery.BackupService.ApplyPending(environment12),"Completed restore replayed");
+    Check(new SqlitePosStore(backupRoot12,false).Read(d=>d.Get("backup-probe",0))==42,"Backup data not restored");
+    Check(File.ReadAllBytes(Path.Combine(imageFolder12,image12)).SequenceEqual(new byte[]{1,2,3}),"Product image not restored");
+    Check(new LocalAuthentication(backupRoot12).SignIn("owner","Owner-backup-password-123"),"Restored security data invalid");
+    var emergencyRoot12=Path.Combine(folder,"emergency-case");
+    var emergencyEnv12=new BackendEnvironment("Development",emergencyRoot12,true);
+    var rescue12=Xpos.Infrastructure.Recovery.BackupService.StageOffline(emergencyEnv12,archive12);
+    Check(Directory.Exists(rescue12),"Emergency preservation directory missing");
+    Check(Xpos.Infrastructure.Recovery.BackupService.ApplyPending(emergencyEnv12),"Emergency restore not applied");
+    Check(new SqlitePosStore(emergencyRoot12,false).Read(d=>d.Get("backup-probe",0))==42,"Emergency data restore failed");
+    Console.WriteLine("Phase 12 recovery checks passed.");
+
 
 
 }
