@@ -25,7 +25,8 @@ public sealed partial class SalesView
     {
         var prefs=App.Settings.Read(); var paid=ledger.Management.Payments.FirstOrDefault(p=>p.ReturnId==returned.Id);PrintText(returned.Reference,ReceiptPreferences.Header(prefs).Concat(new[]{previewMode?"PREVIEW RETURN RECEIPT":"RETURN RECEIPT",returned.Reference,$"Original: RCP-{returned.SaleNumber:D6}",returned.At.ToString("dd MMM yyyy, HH:mm"),"Operator: "+returned.Operator})
             .Concat(returned.Lines.Select(l=>$"{l.Quantity:0.###} {l.Unit} × {l.Name} · {Money(l.Amount)} · {l.Disposition}"))
-            .Concat(["Return Amount: "+Money(returned.Amount),"Method: "+returned.RefundMethod,paid==null&&returned.Amount>0?"REFUND PENDING":"REFUND PROCESSED",returned.Reason,returned.Note]).Concat(ReceiptPreferences.Footer(prefs)));
+            .Concat(["Return Amount: "+Money(returned.Amount),"Method: "+returned.RefundMethod,paid==null&&returned.Amount>0?"REFUND PENDING":returned.Amount==0?"NO REFUND DUE":"REFUND PROCESSED",returned.Reason,returned.Note])
+            .Concat((paid?.Tender??returned.Tender).Select(p=>p.Method+": "+Money(p.Amount))).Concat(paid==null?Array.Empty<string>():["Settlement reference: "+paid.Reference]).Concat(ReceiptPreferences.Footer(prefs)));
     }
     private void PrintText(string title,IEnumerable<string> lines)
     {

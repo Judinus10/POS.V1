@@ -46,7 +46,7 @@ internal static class ReportingEngine
             if(!active.TryGetValue(ret.SaleId,out var sale))continue;
             if(payByReturn.TryGetValue(ret.Id,out var payments))
             {
-                if(payments.Length!=1||payments[0].Amount!=ret.Amount)throw new InvalidOperationException("Refund payment allocations require reconciliation: "+ret.Reference);
+                if(payments.Length!=1||payments[0].Amount!=ret.Amount||payments[0].Tender.Sum(p=>p.Amount)!=ret.Amount)throw new InvalidOperationException("Refund payment allocations require reconciliation: "+ret.Reference);
                 var paid=payments[0];if(paid.Amount<0||ret.Lines.Any(l=>l.Quantity<=0||l.Amount<0))throw new InvalidOperationException("Invalid refund values: "+ret.Reference);if(In(paid.At)&&(filter.Cashier=="All"||paid.Operator==filter.Cashier))foreach(var l in ret.Lines.Where(l=>{var original=sale.Pricing.Lines.Single(p=>p.Key==l.LineKey);return Cat(original)&&Search(sale,original);}))refundList.Add(new(ret,paid,l,sale));
             }
             else if(In(ret.At)&&(filter.Cashier=="All"||ret.Operator==filter.Cashier))foreach(var l in ret.Lines.Where(l=>{var original=sale.Pricing.Lines.Single(p=>p.Key==l.LineKey);return Cat(original)&&Search(sale,original);}))refundList.Add(new(ret,null,l,sale));
@@ -56,7 +56,7 @@ internal static class ReportingEngine
         // Collections are original full-receipt allocations, never fabricated product-level tender splits.
         var collected=sales.SelectMany(s=>Payments(s).Select(p=>(s.OperationId,p.Method,p.Amount))).ToArray();
         foreach(var s in sales)if(Payments(s).Any(p=>p.Amount<0)||Payments(s).Sum(p=>p.Amount)!=s.Pricing.Total)throw new InvalidOperationException("Payment allocations do not reconcile: "+s.Code);
-        var fullPaid=paidRefunds.DistinctBy(r=>r.Return.Id).Select(r=>r.Payment!).ToArray();
+        var fullPaid=paidRefunds.DistinctBy(r=>r.Return.Id).SelectMany(r=>r.Payment!.Tender).ToArray();
         var methods=collected.Select(p=>p.Method).Concat(fullPaid.Select(p=>p.Method)).Distinct().Order().ToArray();
         var collections=methods.Select(m=>new ReportCollection(m,collected.Where(p=>p.Method==m).Sum(p=>p.Amount),fullPaid.Where(p=>p.Method==m).Sum(p=>p.Amount),collected.Where(p=>p.Method==m).Select(p=>p.OperationId).Distinct().Count())).ToArray();
         var days=(filter.To.Date-filter.From.Date).Days+1;

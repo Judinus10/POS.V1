@@ -217,11 +217,11 @@ try
     Check(new SqlitePosStore(inventoryFolder).Read(d => d.Get("promotion-audit-v1", () => Array.Empty<PromotionChange>())).Length == 2, "Offer audit not persisted");
     reopenedAuth.SignOut(); Denied(() => PromotionStore.History(coupon.Id));
     Console.WriteLine("Phase 6 promotion checks passed.");
-    var loyaltyId=Guid.NewGuid(); var now=DateTime.Now;
-    var loyaltySample=new CustomerData([], [new(loyaltyId,"RCP-1",now.AddDays(-20),1000,10,"Rice"),new(loyaltyId,"RCP-2",now.AddDays(-2),500,5,"Rice"),new(loyaltyId,"DEMO-1",now.AddDays(-1),900,9,"Sample")],100,1)
-    { LoyaltyHistory=[new(Guid.NewGuid(),loyaltyId,now.AddDays(-20),"RCP-1","Earned",10,10,Guid.NewGuid()){ExpiresAt=now.AddDays(-10)},new(Guid.NewGuid(),loyaltyId,now.AddDays(-15),"LOY-1","Redeemed",-4,6,Guid.Empty)] };
-    Check(CustomerStore.CustomerBalance(loyaltySample,loyaltyId,now.AddDays(-12))==6,"FIFO reward balance incorrect");
-    Check(CustomerStore.CustomerBalance(loyaltySample,loyaltyId,now)==5 && CustomerStore.ExpiredPoints(loyaltySample,loyaltyId)==6,"Expiry or demo exclusion incorrect");
+    var loyaltyId=Guid.NewGuid(); var loyaltyNow=DateTime.Now;
+    var loyaltySample=new CustomerData([], [new(loyaltyId,"RCP-1",loyaltyNow.AddDays(-20),1000,10,"Rice"),new(loyaltyId,"RCP-2",loyaltyNow.AddDays(-2),500,5,"Rice"),new(loyaltyId,"DEMO-1",loyaltyNow.AddDays(-1),900,9,"Sample")],100,1)
+    { LoyaltyHistory=[new(Guid.NewGuid(),loyaltyId,loyaltyNow.AddDays(-20),"RCP-1","Earned",10,10,Guid.NewGuid()){ExpiresAt=loyaltyNow.AddDays(-10)},new(Guid.NewGuid(),loyaltyId,loyaltyNow.AddDays(-15),"LOY-1","Redeemed",-4,6,Guid.Empty)] };
+    Check(CustomerStore.CustomerBalance(loyaltySample,loyaltyId,loyaltyNow.AddDays(-12))==6,"FIFO reward balance incorrect");
+    Check(CustomerStore.CustomerBalance(loyaltySample,loyaltyId,loyaltyNow)==5 && CustomerStore.ExpiredPoints(loyaltySample,loyaltyId)==6,"Expiry or demo exclusion incorrect");
     Denied(()=>storeCustomer.AdjustPoints(loyaltyId,1,"Unauthorized",Guid.NewGuid()));
     Denied(()=>storeCustomer.PrepareMessage(loyaltyId,"SMS","Hello"));
     Check(reopenedAuth.SignIn("owner","Recovered-owner-password-123"),"Owner customer login failed");
@@ -244,6 +244,42 @@ try
     Check(new SqlitePosStore(inventoryFolder).Read(d=>d.Get("customers",()=>new CustomerData([],[],100,1))).LoyaltyHistory.Count(l=>l.CustomerId==loyaltyId)==2,"Loyalty records not persisted or duplicated");
     reopenedAuth.SignOut();
     Console.WriteLine("Phase 7 loyalty and customer checks passed.");
+    // Phase 8: exercise a real Phase 5 mixed receipt with pending reservations and settlement.
+    Check(reopenedAuth.SignIn("owner","Recovered-owner-password-123"),"Refund owner login failed");
+    var refundAccess=new SalesAccess(PosPlan.Starter,"owner",true);
+    var ledger8=SalesManagementStore.Read();
+    var partial8=RefundRules.Allocate(ledger8,recorded,40m);
+    Check(partial8.SequenceEqual(new SalePaymentSnapshot[]{new("Cash",40m)}),"Cash-first allocation incorrect");
+    var operation8=Guid.NewGuid();
+    var request8=new ReturnRequest(operation8,recorded.OperationId,[new(1,0.5m,StockDisposition.Sellable)],"Wrong Product","","Original",RefundHandling.Pending,"",ledger8.Management.Revision);
+    var saved8=SalesManagementStore.Process(request8,refundAccess);
+    Check(saved8.Tender.Length==2&&saved8.Tender[0].Amount==50m&&saved8.Tender.Sum(p=>p.Amount)==saved8.Amount,"Mixed reservation incorrect");
+    Check(SalesManagementStore.Process(request8,refundAccess).Id==saved8.Id,"Duplicate return recorded");
+    Check(InventoryCatalog.Read().Products.Single().Stock==1.75m,"Restock not atomic or duplicated");
+    Check(SalesManagementStore.Read().Pending(recorded.OperationId)==saved8.Amount,"Pending refund missing");
+    var remaining8=SalesManagementStore.Read();
+    var request9=new ReturnRequest(Guid.NewGuid(),recorded.OperationId,[new(1,0.5m,StockDisposition.Unsellable)],"Damaged Product","","Original",RefundHandling.ExternalConfirmed,"REF-2",remaining8.Management.Revision,true);
+    var saved9=SalesManagementStore.Process(request9,refundAccess);
+    Check(saved9.Tender.Length==1&&saved9.Tender[0].Method=="Card","Pending cash allocation was reused");
+    Check(InventoryCatalog.Read().Products.Single().Stock==1.75m,"Damaged item returned to sellable stock");
+    Denied(()=>SalesManagementStore.SettlePending(saved8.Id,Guid.NewGuid(),"",true,refundAccess));
+    var settle8=Guid.NewGuid();var payment8=SalesManagementStore.SettlePending(saved8.Id,settle8,"REF-1",true,refundAccess);
+    Check(payment8.CashAmount()==50m&&SalesManagementStore.SettlePending(saved8.Id,settle8,"REF-1",true,refundAccess).Id==payment8.Id,"Settlement allocation or retry incorrect");
+    var final8=SalesManagementStore.Read();
+    Check(final8.Refunded(recorded.OperationId)==recorded.Pricing.Total&&final8.Pending(recorded.OperationId)==0&&final8.Status(recorded)=="Fully Returned","Refund did not reconcile");
+    Check(final8.Management.Payments.SelectMany(p=>p.Tender).Where(p=>p.Method=="Card").Sum(p=>p.Amount)==100.25m,"Card refund exceeded original amount");
+    Denied(()=>SalesManagementStore.Process(request9 with{OperationId=Guid.NewGuid(),ExpectedRevision=final8.Management.Revision},refundAccess));
+    Check(SalesReporting.CashRefunds(final8,payment8.At.Date)==50m,"Mixed cash refund missing in reporting");
+    var cancelSale=final8.Receipts.Single(r=>r.OperationId==promoOperation);
+    var cancelRequest=new ReturnRequest(Guid.NewGuid(),cancelSale.OperationId,[new(1,1m,StockDisposition.Sellable)],"Sale Cancellation","Mistaken sale","Original",RefundHandling.CashPaid,"",final8.Management.Revision);
+    Denied(()=>SalesManagementStore.Process(cancelRequest with{Lines=[new(1,0.5m,StockDisposition.Sellable)]},refundAccess));
+    Denied(()=>SalesManagementStore.Process(cancelRequest with{RefundMethod="Card"},refundAccess));
+    var cancelled=SalesManagementStore.Process(cancelRequest,refundAccess);
+    var afterCancel=SalesManagementStore.Read();
+    Check(afterCancel.Status(cancelSale)=="Fully Returned"&&!afterCancel.IsVoided(cancelSale)&&afterCancel.Refunded(cancelSale.OperationId)==cancelSale.Pricing.Total,"Cancellation erased original sale or failed to refund");
+    Check(cancelled.ApprovedBy=="owner"&&InventoryCatalog.Read().Products.Single().Stock==2.75m,"Cancellation approval/restock missing");
+    reopenedAuth.SignOut();Denied(()=>SalesManagementStore.Process(request8,refundAccess));
+    Console.WriteLine("Phase 8 returns and refund checks passed.");
 
 
 }

@@ -1,4 +1,5 @@
 using Xpos.Application.Settings;
+using Xpos.Application.Checkout;
 using Xpos.Application.Security;
 using System.Text.Json;
 using System.Security.Cryptography;
@@ -31,7 +32,7 @@ internal static class SalesManagementStore
         {
             var state=From(d);var data=state.Management;var fingerprint=Fingerprint(request);
             var repeated=data.Returns.FirstOrDefault(r=>r.OperationId==request.OperationId);
-            if(repeated!=null){if(repeated.Fingerprint!=fingerprint||!access.MayReturn(repeated.BranchId))throw new InvalidOperationException("This return operation was already used for different values or another branch.");return repeated;}
+            if(repeated!=null){if(repeated.Fingerprint!=fingerprint||repeated.Operator!=access.Operator||!access.MayReturn(repeated.BranchId))throw new InvalidOperationException("This return operation was already used for different values or another branch.");return repeated;}
             if(state.Receipts.Any(s=>s.OperationId==request.OperationId)||data.Payments.Any(p=>p.OperationId==request.OperationId))throw new InvalidOperationException("This operation identifier is already in use.");
             var sale=state.Receipts.SingleOrDefault(s=>s.OperationId==request.SaleId)??throw new InvalidOperationException("Original sale was not found.");
             if(data.Revision!=request.ExpectedRevision)throw new InvalidOperationException("Return history changed. Reopen this dialog and review remaining quantities.");
@@ -45,6 +46,12 @@ internal static class SalesManagementStore
             var lines=Quote(state,sale,request.Lines,access);
             ValidateRequest(request,sale);
             var returnedAmount=lines.Sum(l=>l.Amount);
+            var allocations=RefundRules.Allocate(state,sale,returnedAmount);
+            var method=RefundRules.Method(allocations);
+            if(request.RefundMethod!="Original"&&request.RefundMethod!=method&&returnedAmount>0)throw new InvalidOperationException("Refund must follow the remaining original payment methods.");
+            RefundRules.Validate(allocations,request.Handling,request.Reference,request.ExternalConfirmation);
+            if(request.Reason=="Sale Cancellation"&&(state.ReturnsFor(sale.OperationId).Length!=0||!sale.Pricing.Lines.All(l=>lines.Any(r=>r.LineKey==l.Key&&r.Quantity==l.Quantity))))
+                throw new InvalidOperationException("Cancellation requires a full return of an untouched sale.");
             if(returnedAmount+state.ReturnsFor(sale.OperationId).Sum(r=>r.Amount)>sale.Pricing.Total)throw new InvalidOperationException("Refund exceeds the remaining original payable amount.");
             var at=TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,PromotionStore.Zone(d.Get("promotions",PromotionStore.Empty)));
             var id=Guid.NewGuid();var reference=$"RTN-{data.NextReturn:D6}";
@@ -59,9 +66,9 @@ internal static class SalesManagementStore
                 var next=checked(product.Stock+line.Quantity);moves.Add(InventoryCatalog.Movement(product,"Return",next,request.Reason,reference+" / "+sale.Code,access.Operator,request.OperationId));products[productId]=product with{Stock=next};lines[i]=line with{Restocked=true};
             }
             if(moves.Count>0)d.Set("products",catalog with{Products=catalog.Products.Select(p=>products[p.Id]).ToArray(),Movements=[..catalog.Movements,..moves],Revision=checked(catalog.Revision+1)});
-            var record=new SaleReturn(id,request.OperationId,sale.OperationId,sale.Number,reference,at,access.Operator,sale.BranchId,lines,request.Reason.Trim(),request.Note.Trim(),request.RefundMethod,request.Handling,request.Reference.Trim(),access.Plan==PosPlan.Starter?null:access.Operator,fingerprint);
+            var record=new SaleReturn(id,request.OperationId,sale.OperationId,sale.Number,reference,at,access.Operator,sale.BranchId,lines,request.Reason.Trim(),request.Note.Trim(),method,request.Handling,request.Reference.Trim(),access.Operator,fingerprint){Allocations=allocations};
             var payments=data.Payments;
-            if(returnedAmount>0&&request.Handling!=RefundHandling.Pending)payments=[..payments,new RefundPayment(Guid.NewGuid(),id,at,request.RefundMethod,returnedAmount,request.Reference.Trim(),access.Operator,sale.BranchId,request.OperationId)];
+            if(returnedAmount>0&&request.Handling!=RefundHandling.Pending)payments=[..payments,new RefundPayment(Guid.NewGuid(),id,at,method,returnedAmount,request.Reference.Trim(),access.Operator,sale.BranchId,request.OperationId){Allocations=allocations}];
             ReversePoints(d,state,sale,record);
             d.Set("sales-management",data with{Returns=[..data.Returns,record],Payments=payments,NextReturn=checked(data.NextReturn+1),Revision=checked(data.Revision+1)});return record;
         });
@@ -69,11 +76,9 @@ internal static class SalesManagementStore
     }
     private static void ValidateRequest(ReturnRequest request,CompletedReceipt sale)
     {
-        string[] reasons=["Damaged Product","Expired Product","Wrong Product","Customer Changed Mind","Quality Issue","Other"];
+        string[] reasons=["Damaged Product","Expired Product","Wrong Product","Customer Changed Mind","Quality Issue","Other","Sale Cancellation"];
         if(request.OperationId==Guid.Empty||!reasons.Contains(request.Reason)||request.Note.Length>2000||request.Reason=="Other"&&string.IsNullOrWhiteSpace(request.Note))throw new InvalidOperationException("Choose a return reason; Other requires an explanation.");
-        if(!Enum.IsDefined(request.Handling)||request.RefundMethod is not ("Cash" or "Card" or "Other"))throw new InvalidOperationException("Choose a supported refund method. Store credit is not connected.");
-        if(request.Handling==RefundHandling.CashPaid&&request.RefundMethod!="Cash"||request.RefundMethod=="Cash"&&request.Handling!=RefundHandling.CashPaid)throw new InvalidOperationException("Cash refunds must represent an actual cash payment.");
-        if(request.Handling==RefundHandling.ExternalConfirmed&&(!request.ExternalConfirmation||string.IsNullOrWhiteSpace(request.Reference)))throw new InvalidOperationException("Confirm the external refund and enter its terminal/reference number.");
+        if(request.RefundMethod is not ("Original" or "Cash" or "Card" or "Other" or "Mixed"))throw new InvalidOperationException("Choose the original payment methods.");
     }
     private static void ReversePoints(PosDocument d,SalesLedgerSnapshot state,CompletedReceipt sale,SaleReturn returned)
     {
@@ -94,10 +99,10 @@ internal static class SalesManagementStore
             var state=From(d);var data=state.Management;var returned=data.Returns.SingleOrDefault(r=>r.Id==returnId)??throw new InvalidOperationException("Return not found.");
             if(!access.MayReturn(returned.BranchId))throw new InvalidOperationException("An authorized manager/branch session is required.");
             var existing=data.Payments.FirstOrDefault(p=>p.ReturnId==returnId);
-            if(existing!=null){if(existing.OperationId==operation&&existing.Reference==reference.Trim())return existing;throw new InvalidOperationException("This return was already refunded.");}
+            if(existing!=null){if(existing.OperationId==operation&&existing.Reference==reference.Trim()&&existing.Operator==access.Operator)return existing;throw new InvalidOperationException("This return was already refunded.");}
             if(operation==Guid.Empty||state.Receipts.Any(s=>s.OperationId==operation)||data.Payments.Any(p=>p.OperationId==operation)||data.Returns.Any(r=>r.OperationId==operation))throw new InvalidOperationException("Use a new refund operation identifier.");
-            if(returned.Handling!=RefundHandling.Pending||!externallyConfirmed||string.IsNullOrWhiteSpace(reference)||returned.Amount<=0)throw new InvalidOperationException("Confirm the externally completed refund and enter a reference.");
-            var paid=new RefundPayment(Guid.NewGuid(),returnId,TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,PromotionStore.Zone(d.Get("promotions",PromotionStore.Empty))),returned.RefundMethod,returned.Amount,reference.Trim(),access.Operator,returned.BranchId,operation);
+            if(returned.Handling!=RefundHandling.Pending||!externallyConfirmed||string.IsNullOrWhiteSpace(reference)||reference.Length>100||returned.Amount<=0)throw new InvalidOperationException("Confirm the externally completed refund and enter a reference.");
+            var paid=new RefundPayment(Guid.NewGuid(),returnId,TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,PromotionStore.Zone(d.Get("promotions",PromotionStore.Empty))),returned.RefundMethod,returned.Amount,reference.Trim(),access.Operator,returned.BranchId,operation){Allocations=returned.Allocations};
             d.Set("sales-management",data with{Payments=[..data.Payments,paid],Revision=checked(data.Revision+1)});return paid;
         });Changed?.Invoke();return payment;
     }

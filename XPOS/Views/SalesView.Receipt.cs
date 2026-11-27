@@ -15,6 +15,7 @@ public sealed partial class SalesView
         if(sale.CustomerId!=null){title.Children.Add(Label("Customer: "+(sale.CustomerName??"Historical name not recorded"),12));if(!string.IsNullOrWhiteSpace(sale.CustomerPhone))title.Children.Add(Label(sale.CustomerPhone,12));}
         head.Children.Add(title);details.Children.Add(head);
         var copy=ProductsView.ActionButton("Copy Receipt Number",()=>{try{Clipboard.SetText(sale.Code);}catch(Exception e){Ui.Notice("Could not copy: "+e.Message);}});copy.Margin=new Thickness(10,0,10,10);details.Children.Add(copy);
+        if(!previewMode&&returnButton.IsEnabled&&ledger.ReturnsFor(sale.OperationId).Length==0){var cancel=ProductsView.ActionButton("Cancel Completed Sale (Full Return)",()=>OpenReturn(true));cancel.Margin=new Thickness(10,0,10,10);details.Children.Add(cancel);}
         details.Children.Add(GridRow(LineWidths,["Product","Qty","Unit Price","Discount","Line Total"],32,true));
         foreach(var line in sale.Pricing.Lines)
         {
@@ -38,12 +39,15 @@ public sealed partial class SalesView
     {
         var panel=new StackPanel();panel.Children.Add(Label(returned.Reference+" · "+returned.At.ToString("dd MMM yyyy, HH:mm"),18,true));
         foreach(var line in returned.Lines)panel.Children.Add(Label($"{line.Quantity:0.###} {line.Unit} × {line.Name} · {Money(line.Amount)} · {line.Disposition}",13));
-        foreach(var text in new[]{"Reason: "+returned.Reason,"Note: "+returned.Note,"Operator: "+returned.Operator,"Approval: "+(returned.ApprovedBy??"Starter basic return"),"Refund: "+returned.RefundMethod+" · "+Money(returned.Amount)}){var value=Label(text,13);value.TextWrapping=TextWrapping.Wrap;value.TextTrimming=TextTrimming.None;panel.Children.Add(value);}
-        var paid=ledger.Management.Payments.FirstOrDefault(p=>p.ReturnId==returned.Id);panel.Children.Add(Label(paid==null&&returned.Amount>0?"Refund pending":"Processed · "+paid?.Reference,13));
+        foreach(var text in new[]{"Reason: "+returned.Reason,"Note: "+returned.Note,"Operator: "+returned.Operator,"Approval: "+(returned.ApprovedBy??"Not recorded (legacy)"),"Refund: "+returned.RefundMethod+" · "+Money(returned.Amount)}){var value=Label(text,13);value.TextWrapping=TextWrapping.Wrap;value.TextTrimming=TextTrimming.None;panel.Children.Add(value);}
+        var paid=ledger.Management.Payments.FirstOrDefault(p=>p.ReturnId==returned.Id);panel.Children.Add(Label(paid==null&&returned.Amount>0?"Refund pending":returned.Amount==0?"No refund due":"Processed · "+paid?.Reference,13));
+        foreach(var part in paid?.Tender??returned.Tender)panel.Children.Add(Label(part.Method+": "+Money(part.Amount),13));
         if(paid==null&&returned.Amount>0&&!previewMode&&access.MayReturn(returned.BranchId))
         {
-            var input=Ui.Field(panel,"External terminal refund reference");var confirm=new CheckBox{Content="I confirmed the external refund was completed",Margin=new Thickness(0,8,0,8)};panel.Children.Add(confirm);
-            panel.Children.Add(ProductsView.ActionButton("Record External Refund",()=>{try{SalesManagementStore.SettlePending(returned.Id,Guid.NewGuid(),input.Text,confirm.IsChecked==true,access);Search();Ui.Notice("External refund recorded. No gateway request was sent.");}catch(Exception e){Ui.Notice(e.Message);}}));
+            var input=Ui.Field(panel,"Reconciliation reference for all payments");var confirm=new CheckBox{Content="I confirmed every allocated payment, including cash, was completed",Margin=new Thickness(0,8,0,8)};panel.Children.Add(confirm);
+            var operation=Guid.NewGuid();var settle=ProductsView.ActionButton("Record Completed Refund",()=>{});
+            settle.Click+=(_,_)=>{settle.IsEnabled=false;try{SalesManagementStore.SettlePending(returned.Id,operation,input.Text,confirm.IsChecked==true,access);Search();confirm.IsEnabled=input.IsEnabled=false;panel.Children.Add(Label("Refund recorded. All allocated payments settled.",13));Ui.Notice("Refund recorded. No gateway request was sent.");}catch(Exception e){settle.IsEnabled=true;Ui.Notice(e.Message);}};
+            panel.Children.Add(settle);
         }
         panel.Children.Add(ProductsView.ActionButton("Print Return Receipt",()=>PrintReturn(returned)));ShowModal("Return Details",panel,"Close",()=>true,620,500);
     }

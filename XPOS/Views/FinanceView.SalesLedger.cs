@@ -14,7 +14,7 @@ public sealed partial class FinanceView
     {
         if(actualLedger==null)return entries.ToArray();
         var real=actualLedger.Receipts.Where(s=>s.BranchId=="local"&&PaymentRules.Cash(s)>0&&!actualLedger.IsVoided(s)).Select(s=>new Entry(s.At.DateTime,Sale,"Sale "+s.Code,PaymentRules.Cash(s)));
-        var refunds=actualLedger.Management.Payments.Where(p=>p.BranchId=="local"&&p.Method=="Cash").Select(p=>new Entry(p.At.DateTime,CashOut,"Cash refund "+actualLedger.Management.Returns.First(r=>r.Id==p.ReturnId).Reference,-p.Amount));
+        var refunds=actualLedger.Management.Payments.Where(p=>p.BranchId=="local"&&p.CashAmount()>0).Select(p=>new Entry(p.At.DateTime,CashOut,"Cash refund "+actualLedger.Management.Returns.First(r=>r.Id==p.ReturnId).Reference,-p.CashAmount()));
         return [..real,..refunds,..entries.Skip(App.Backend.DemoEnabled?8:0)];
     }
 }

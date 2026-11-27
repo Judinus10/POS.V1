@@ -20,7 +20,7 @@ internal static class SalesReporting
         var refunds=state.Management.Payments.Where(p=>returnIds.Contains(p.ReturnId)&&p.At.Date>=from.Date&&p.At.Date<=to.Date).Sum(p=>p.Amount);
         var gross=sales.Sum(s=>s.Pricing.Total);return new(gross,sales.Length,refunds,gross-refunds,sales.Sum(s=>s.Pricing.Discount));
     }
-    internal static decimal CashRefunds(SalesLedgerSnapshot state,DateTime day)=>state.Management.Payments.Where(p=>p.BranchId=="local"&&p.Method=="Cash"&&p.At.Date==day.Date).Sum(p=>p.Amount);
+    internal static decimal CashRefunds(SalesLedgerSnapshot state,DateTime day)=>state.Management.Payments.Where(p=>p.BranchId=="local"&&p.At.Date==day.Date).Sum(p=>p.CashAmount());
     internal static ReportSaleLine[] ActivityLines(SalesLedgerSnapshot state,CompletedReceipt[] eligible,DateTime from,DateTime to)
     {
         var active=eligible.Where(s=>!state.IsVoided(s)).ToDictionary(s=>s.OperationId);

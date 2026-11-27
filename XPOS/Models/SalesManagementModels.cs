@@ -17,8 +17,17 @@ public record SaleReturn(Guid Id,Guid OperationId,Guid SaleId,int SaleNumber,str
     ReturnedLine[] Lines,string Reason,string Note,string RefundMethod,RefundHandling Handling,string PaymentReference,string? ApprovedBy,string Fingerprint)
 {
     public decimal Amount=>Lines.Sum(l=>l.Amount);
+    public SalePaymentSnapshot[] Allocations {get;init;}=[];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public SalePaymentSnapshot[] Tender => Allocations.Length>0?Allocations:Amount==0?[]:[new(RefundMethod,Amount)];
 }
-public record RefundPayment(Guid Id,Guid ReturnId,DateTimeOffset At,string Method,decimal Amount,string Reference,string Operator,string BranchId,Guid OperationId);
+public record RefundPayment(Guid Id,Guid ReturnId,DateTimeOffset At,string Method,decimal Amount,string Reference,string Operator,string BranchId,Guid OperationId)
+{
+    public SalePaymentSnapshot[] Allocations {get;init;}=[];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public SalePaymentSnapshot[] Tender => Allocations.Length>0?Allocations:Amount==0?[]:[new(Method,Amount)];
+    public decimal CashAmount()=>Tender.Where(p=>p.Method=="Cash").Sum(p=>p.Amount);
+}
 public record SaleVoid(Guid SaleId,DateTimeOffset At,string Operator,string Reason,string BranchId);
 public record SalesManagementData
 {
